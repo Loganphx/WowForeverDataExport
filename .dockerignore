@@ -1,0 +1,9 @@
+**
+!api/
+!api/**
+!shared/
+!shared/ReportCategories.cs
+!Dockerfile
+**/bin/
+**/obj/
+**/private-roster.json

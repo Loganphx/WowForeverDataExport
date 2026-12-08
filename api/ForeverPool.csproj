@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup><PackageReference Include="Npgsql" Version="8.0.3" /></ItemGroup>
+  <ItemGroup><Compile Include="../shared/ReportCategories.cs" Link="ReportCategories.cs" /></ItemGroup>
+</Project>
+

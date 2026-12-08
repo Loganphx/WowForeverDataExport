@@ -1,0 +1,25 @@
+Forever Pool for Stood In Fire
+
+1. Unzip this package. Copy AddOns\ForeverPool into your WoW
+   _forever_\Interface\AddOns folder. Restart the game if it was running.
+   Enable Forever Pool on the characters you want to report.
+2. Log out normally after playing so WoW writes SavedVariables. For
+   auction prices, run your usual manual Mastercraft scan or keep TSM's
+   Forever desktop price cache up to date.
+3. Open Companion\Forever Pool Companion.exe. Enter the HTTPS dashboard
+   address and your individual member token. Leave the guild as Stood In
+   Fire unless your invite uses a different guild.
+4. Browse to your WoW folder, choose reporting categories, and click
+   Start guild sync. Review the preview and confirm. Sync discovers
+   your saved characters and resumes automatically on future launches.
+5. Open the dashboard in a browser and enter the same member token.
+   Load characters to see shared reports. Choose Auction prices in Guild
+   search and use an item name or ID, such as Thorium Bar or 12359.
+
+Market is a separate opt-in. Mastercraft prices are cached listings with
+their original timestamps. TSM minimum listings and market averages
+are separate and show unknown price age. Missing data does not mean there
+are no listings.
+
+Stop sync to pause. Revoke guild data removes the selected categories
+for your characters. Keep your individual token private.

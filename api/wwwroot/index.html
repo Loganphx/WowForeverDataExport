@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forever Pool</title>
+<link rel="stylesheet" href="pool.css?v=travel-timeline">
+<script defer src="pool.js?v=live-snapshots"></script>
+<script defer src="character-report.js?v=travel-timeline"></script>
+<script defer src="inventory.js?v=equipment-enchants"></script>
+</head>
+<body>
+<main>
+  <h1>Forever Pool</h1>
+  <p>Shared guild snapshots from the last observation.</p>
+  <form id="connection">
+    <label>Guild <input name="guild" value="Stood In Fire" required autocomplete="off"></label>
+    <label>Access token <input name="token" type="password" required autocomplete="off"></label>
+    <button>Load characters</button>
+  </form>
+  <section id="inventory" aria-labelledby="inventory-title">
+    <div class="inventory-toolbar">
+      <div>
+        <h2 id="inventory-title">Character inventory</h2>
+        <label>Character <select id="inventory-character" disabled><option value="">Choose a character</option></select></label>
+      </div>
+    </div>
+    <p id="inventory-status" role="status"></p>
+    <div id="inventory-panels" class="inventory-panels"></div>
+    <div id="character-report" class="character-report"></div>
+  </section>
+  <section aria-labelledby="search-title">
+  <h2 id="search-title">Guild search</h2>
+  <form id="search">
+    <label>Search <select name="kind"><option value="materials">Materials</option><option value="crafters">Crafters</option><option value="market">Auction prices</option></select></label>
+    <label><span id="query-label">Item name or ID</span> <input name="query" required></label>
+    <button>Search</button>
+  </form>
+  <p role="status" id="status"></p>
+  <div class="table-wrap">
+    <table hidden>
+      <thead><tr><th>Character</th><th>Section</th><th>Result</th><th>Last observed</th><th>Last synced</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  </section>
+</main>
+<div id="item-tooltip" class="item-tooltip" role="tooltip" hidden></div>
+</body>
+</html>
+

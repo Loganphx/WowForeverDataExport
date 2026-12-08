@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "generation": 3,
+  "sections": {
+    "bank": {"observedAt":"2025-01-01T10:00:00Z","data":[{"itemId":12359,"quantity":8}]},
+    "recipes": {"observedAt":"2025-01-01T10:05:00Z","data":[{"name":"Warder gear (synthetic)","reagents":[{"itemId":12359,"quantity":24}]}]}
+  }
+}

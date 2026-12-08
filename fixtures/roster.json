@@ -1,0 +1,11 @@
+{
+  "members": [
+    {"guild":"Stood In Fire","id":"sample-logan","token":"fixture-logan-public-token-001"},
+    {"guild":"Stood In Fire","id":"sample-guildmate","token":"fixture-guildmate-public-token-002"},
+    {"guild":"other","id":"sample-outsider","token":"fixture-outsider-public-token-003"}
+  ],
+  "characters": [
+    {"guild":"Stood In Fire","owner":"sample-logan","id":"us-pvp:sample-a","name":"Logan Phx","realm":"US PvP"},
+    {"guild":"Stood In Fire","owner":"sample-guildmate","id":"us-pvp:sample-b","name":"Sample Guildmate","realm":"US PvP"}
+  ]
+}
