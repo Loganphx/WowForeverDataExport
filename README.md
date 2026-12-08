@@ -188,3 +188,22 @@ Local travel is on by default. The addon records a waypoint about once a minute 
 Map art uses the Forever client's tile IDs and the same public Warcraft DB image service as item icons. The browser requests tile IDs only. A coordinate grid remains available when art cannot load. Exact travel stays local unless you explicitly turn on **Share exact travel with guild** before starting guild sync. Use **/fpool travel off** to stop taking new points, or select Travel and revoke the shared category to remove the previously synced trail.
 
 New captures include the explored map tiles and available landmarks for the captured zone. Older zones get these layers the next time that character visits and captures them.
+
+## In-game panel
+
+Type /fpool in WoW to open the character snapshot panel. Inventory, Progress, and Activity show the latest observation for each locally captured section. Use Capture now to take a snapshot, or Pause auto capture and Resume auto capture to change automatic collection for this character. Bank and recipe data still depend on opening the corresponding game window. Press Escape or use the close button to dismiss the panel. Guild sharing is managed in the companion.
+
+## CurseForge addon releases
+
+GitHub Actions packages the addon on pushes to main, version tag pushes, and manual runs. The workflow attaches an addon-only ZIP to each run. Only a pushed version tag also uploads to CurseForge.
+
+1. Create or open the Forever Pool project in the CurseForge author dashboard and copy its numeric project ID.
+2. In the GitHub repository's **Settings → Secrets and variables → Actions**, create a repository variable named CURSEFORGE_PROJECT_ID with that ID. Create an author upload token in [the CurseForge author dashboard](https://authors.curseforge.com/) and save it as the GitHub Actions secret CURSEFORGE_API_TOKEN.
+3. Set the version in ForeverPool.toc, commit and push the source, then create and push the matching tag. For example:
+
+       git tag v0.3.2
+       git push origin v0.3.2
+
+4. Check the workflow run for the CurseForge file ID. Check the CurseForge project for its review and release status.
+
+The workflow resolves the supported WoW patch from the TOC interface number using the CurseForge game-version API. If more than one version ID matches, set the repository variable CURSEFORGE_GAME_VERSION_ID to the correct ID from CurseForge. The ZIP contains only ForeverPool.toc and its Lua files under the ForeverPool folder. [CurseForge upload documentation](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api)

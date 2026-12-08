@@ -85,14 +85,20 @@ local function captureRecipes(prefix)
     return profession, rows
 end
 
-local function capture(automatic, only)
+local function currentExport()
     local guid = UnitGUID("player")
-    if not guid then report("Character GUID unavailable."); return end
+    if not guid then return end
     local export = ForeverPoolExport
     if not export or export.version ~= 1 or export.guid ~= guid then
         export = { version = 1, guid = guid, recipesByProfession = {} }
         ForeverPoolExport = export
     end
+    return export
+end
+
+local function capture(automatic, only)
+    local export = currentExport()
+    if not export then report("Character GUID unavailable."); return end
     export.name, export.realm = UnitName("player"), GetRealmName()
     local now = GetServerTime and GetServerTime() or time()
     local captured = {}
@@ -147,6 +153,7 @@ local function capture(automatic, only)
         if not export.travelDisabled then captured[#captured + 1] = "travel" end
     end
     addon.publishLive(export, captured)
+    addon.refreshPanel()
     if not automatic then
         report("Captured " .. table.concat(captured, ", ") .. ". WoW writes the file on reload or logout.")
     end
@@ -156,13 +163,17 @@ local unsupportedEvents = {}
 SLASH_FOREVERPOOL1 = "/fpool"
 SlashCmdList.FOREVERPOOL = function(command)
     command = command:match("^%s*(.-)%s*$"):lower()
+    if command == "" or command == "ui" then
+        addon.togglePanel()
+        return
+    end
     if command == "live on" or command == "live off" then
         local enabled = command == "live on"
         if enabled then addon.setScreenProbe(false) end
         addon.setLiveExport(enabled)
         if enabled and not ForeverPoolExport then capture(true) end
         if ForeverPoolExport then ForeverPoolExport.liveEnabled = enabled end
-        if enabled then capture(true) end
+        if enabled then capture(true) else addon.refreshPanel() end
         report(enabled and "Live export enabled for this character." or "Live export disabled.")
         return
     end
@@ -199,8 +210,11 @@ SlashCmdList.FOREVERPOOL = function(command)
         return
     end
     if command == "auto off" then
-        if ForeverPoolExport then ForeverPoolExport.autoCapture = false end
+        local export = currentExport()
+        if not export then report("Character GUID unavailable."); return end
+        export.autoCapture = false
         addon.setLiveExport(false)
+        addon.refreshPanel()
         report("Automatic local capture disabled.")
         return
     end
@@ -208,6 +222,7 @@ SlashCmdList.FOREVERPOOL = function(command)
         local ok, message = pcall(capture, true)
         if ok and ForeverPoolExport then
             ForeverPoolExport.autoCapture = true
+            addon.refreshPanel()
             if ForeverPoolExport.liveEnabled then addon.setLiveExport(true) end
             report("Automatic local capture enabled. WoW writes the file on reload or logout.")
         else
@@ -216,7 +231,7 @@ SlashCmdList.FOREVERPOOL = function(command)
         return
     end
     if command ~= "capture" then
-        report("Use /fpool capture or /fpool auto on. Use /fpool auto off to stop automatic capture.")
+        report("Use /fpool to open the panel, /fpool capture to refresh, or /fpool auto on/off to change automatic capture.")
         for event, unsupported in pairs(unsupportedEvents) do
             if unsupported then report("Client event unavailable: " .. event) end
         end
@@ -231,6 +246,7 @@ local function autoCapture(only)
     local ok, message = pcall(capture, true, only)
     if not ok then
         if ForeverPoolExport then ForeverPoolExport.autoCapture = false end
+        addon.refreshPanel()
         report("Automatic capture stopped: " .. tostring(message))
     end
 end

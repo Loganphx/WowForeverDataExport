@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Pool
-## Notes: Manual local inventory and recipe capture
-## Version: 0.3.1
+## Notes: Character snapshots and an in-game report
+## Version: 0.3.2
 ## OptionalDeps: Mastercraft, TradeSkillMaster
 ## SavedVariablesPerCharacter: ForeverPoolExport
 CharacterReport.lua
@@ -9,4 +9,5 @@ Travel.lua
 MarketReport.lua
 ScreenProbe.lua
 LiveExport.lua
+Panel.lua
 Capture.lua

@@ -8,7 +8,7 @@ $addon = Join-Path $member 'AddOns/ForeverPool'
 $memberApp = Join-Path $member 'Companion'
 New-Item -ItemType Directory -Force $addon,$memberApp,(Join-Path $hostSource 'api'),(Join-Path $hostSource 'shared'),(Join-Path $hostSource 'deploy'),$output | Out-Null
 
-foreach ($name in @('ForeverPool.toc','Capture.lua','CharacterReport.lua','MarketReport.lua')) {
+foreach ($name in @('ForeverPool.toc','Capture.lua','CharacterReport.lua','Travel.lua','MarketReport.lua','ScreenProbe.lua','LiveExport.lua','Panel.lua')) {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $addon
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GUILD-QUICKSTART.txt') -Destination (Join-Path $member 'START HERE.txt')
