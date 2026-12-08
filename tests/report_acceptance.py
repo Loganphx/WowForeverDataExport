@@ -1,3 +1,5 @@
+from acceptance_support import dotnet_executable
+
 import argparse
 import json
 import os
@@ -15,7 +17,7 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--bundle", type=Path, default=root / "companion/desktop/bin/character-report")
 bundle = parser.parse_args().bundle.resolve()
-dotnet = Path(os.environ["ProgramFiles"]) / "dotnet/dotnet.exe"
+dotnet = dotnet_executable()
 fixture = root / "fixtures/savedvariables-report.lua"
 guild = "Stood In Fire"
 origin = "http://127.0.0.1:5114"

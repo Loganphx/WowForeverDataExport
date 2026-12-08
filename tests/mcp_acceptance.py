@@ -1,3 +1,5 @@
+from acceptance_support import dotnet_executable
+
 import json
 import os
 import subprocess
@@ -10,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 root = Path(__file__).resolve().parents[1]
-dotnet = Path(os.environ["ProgramFiles"]) / "dotnet" / "dotnet.exe"
+dotnet = dotnet_executable()
 api_dll = root / "api" / "obj" / "mcp-check" / "ForeverPool.dll"
 mcp_dll = root / "mcp" / "bin" / "Debug" / "net8.0" / "ForeverPool.Mcp.dll"
 guild = "/api/guilds/Stood%20In%20Fire"

@@ -1,3 +1,5 @@
+from acceptance_support import dotnet_executable
+
 import argparse
 import json
 import os
@@ -16,7 +18,7 @@ parser.add_argument("--verify-persisted", action="store_true")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 bundle = root / "companion/desktop/bin/guild"
-dotnet = Path(os.environ["ProgramFiles"]) / "dotnet/dotnet.exe"
+dotnet = dotnet_executable()
 engine = [dotnet, bundle / "Companion.dll"]
 guild = "Stood In Fire"
 prefix = args.url + "/api/guilds/" + quote(guild)

@@ -207,3 +207,13 @@ GitHub Actions packages the addon on pushes to main, version tag pushes, and man
 4. Check the workflow run for the CurseForge file ID. Check the CurseForge project for its review and release status.
 
 The workflow resolves the supported WoW patch from the TOC interface number using the CurseForge game-version API. If more than one version ID matches, set the repository variable CURSEFORGE_GAME_VERSION_ID to the correct ID from CurseForge. The ZIP contains only ForeverPool.toc and its Lua files under the ForeverPool folder. [CurseForge upload documentation](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api)
+
+### Automated tests
+
+The Tests workflow runs on pushes to main and on pull requests. It builds the API, companion engine, and MCP adapter, checks addon and dashboard syntax, and runs the acceptance suites against synthetic data. The guild suite uses an isolated PostgreSQL service and checks that data and revocation survive an API restart.
+
+Run the acceptance suites locally from the ForeverPool folder with Python and the .NET 8 SDK.
+
+    python tests/run_ci.py
+
+For the PostgreSQL restart check, set FOREVER_POOL_TEST_POSTGRES to a connection string for an empty disposable test database. Without that setting, the local runner uses in-memory storage for guild tests.

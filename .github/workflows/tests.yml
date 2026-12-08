@@ -1,0 +1,47 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Build and acceptance tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pool
+          POSTGRES_USER: pool
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pool -d pool"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check addon Lua and dashboard JavaScript syntax
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+          for script in ./*.lua; do luac5.1 -p "$script"; done
+          for script in api/wwwroot/*.js; do node --check "$script"; done
+      - name: Run fixture, report, MCP, and guild acceptance tests
+        env:
+          FOREVER_POOL_TEST_POSTGRES: 'Host=127.0.0.1;Port=5432;Database=pool;Username=pool;Password=fixture-only'
+        run: python3 tests/run_ci.py
