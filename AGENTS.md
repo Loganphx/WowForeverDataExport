@@ -33,7 +33,7 @@
 
 ## Implementation and Validation
 
-- Use focused red-green-refactor for feature and bug-fix behavior. Establish a meaningful failing test first when feasible, confirm the expected failure, implement the smallest fix, then rerun the focused check. Explain a missing phase when the environment prevents it.
+- Validate feature and bug-fix behavior with the smallest useful check. Add a focused regression test when it covers a meaningful gap. Report what ran and any limitations.
 - Test observable results and relevant boundaries. Use Lua mocks for addon logic and targeted client checks for game API behavior that requires WoW. Use fixtures and loopback services for the API, companion, dashboard, and MCP. Use PostgreSQL when the change depends on its storage semantics.
 - Prefer deterministic inputs and isolated, disposable state. Keep addon capture and polling paths free of unnecessary repeated work and unbounded growth.
 - For code review, flag missing behavior or regression coverage, snapshot compatibility breaks, third-party or generated edits outside scope, and changes that weaken sharing or revocation.

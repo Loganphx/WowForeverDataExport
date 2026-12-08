@@ -2,7 +2,7 @@
 
 These rules supplement the root AGENTS.md for work under tests/.
 
-- For behavior changes, add or update the smallest useful test first when feasible. Confirm that its failure comes from the target behavior before implementing the fix. Rerun the relevant check after the fix.
+- Add or update a focused test when it can catch a meaningful regression. Run the relevant checks on the completed change.
 - Name checks after their conditions and expected outcomes. Keep setup, the action, and assertions legible. Assert externally observable data or behavior.
 - Use synthetic SavedVariables and tokens. Isolate temporary files, ports, and stores and clean them up. Keep cases independent so execution order does not alter the result.
 - Cover relevant boundaries such as absent or malformed exports, stale observations, opt-in and revocation, guild isolation, and unavailable market data. Cover network, database, or game behavior at the appropriate integration level when plain logic tests cannot establish it.
