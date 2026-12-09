@@ -221,7 +221,16 @@ characters.MapPut("/sharing/{category}", async (HttpContext http, string id, str
         state.Decided.Add(category);
         var changed = change.Enabled ? state.Shared.Add(category) : state.Shared.Remove(category);
         if (changed) state.Generation++;
-        if (!change.Enabled) state.Sections.Remove(category);
+        if (!change.Enabled)
+        {
+            state.Sections.Remove(category);
+            if (category == "market") state.MarketHistory.Clear();
+            if (category == "auction")
+            {
+                state.AuctionHistory.Clear();
+                state.AuctionRevokedAt = DateTimeOffset.UtcNow;
+            }
+        }
         return Results.Ok(new { state.Generation, shared = state.Shared.ToArray() });
     });
 });
@@ -241,28 +250,65 @@ characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snap
         var accepted = new List<string>();
         foreach (var (category, section) in snapshot.Sections)
         {
+            if (category == "presence" && !string.Equals(PresenceContract.Read(section.Data).Guild, character.Guild,
+                    StringComparison.OrdinalIgnoreCase)) continue;
             if (state.Sections.TryGetValue(category, out var previous) && previous.ObservedAt >= section.ObservedAt)
                 continue;
-            state.Sections[category] = new(section.ObservedAt, now, section.Data.Clone());
+            if (category == "auction" && section.ObservedAt <= state.AuctionRevokedAt) continue;
+            var observation = new Observation(section.ObservedAt, now, section.Data.Clone());
+            if (category == "market") MarketContract.RecordHistory(state, observation);
+            if (category == "auction") observation = AuctionContract.Record(state, observation, previous);
+            state.Sections[category] = observation;
             accepted.Add(category);
         }
         return Results.Ok(new { accepted });
     });
 });
 
+api.MapGet("/presence", async (string guild) =>
+{
+    var reports = new List<(Observation Observation, GuildPresence Data)>();
+    foreach (var character in await AllCharacters(guild))
+    {
+        var observation = await store.Access(character, false, state => state.Shared.Contains("presence")
+            ? state.Sections.GetValueOrDefault("presence") : null);
+        if (observation is not null) reports.Add((observation, PresenceContract.Read(observation.Data)));
+    }
+    var cutoff = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds();
+    return Results.Ok(reports.GroupBy(report => report.Data.Realm, StringComparer.OrdinalIgnoreCase).Select(group =>
+    {
+        var current = group.OrderByDescending(report => report.Observation.ObservedAt)
+            .ThenByDescending(report => report.Observation.SyncedAt).First();
+        return new
+        {
+            current.Data.Realm,
+            current.Observation.ObservedAt,
+            current.Observation.SyncedAt,
+            current.Data.Online,
+            changes = PresenceContract.Merge(group.SelectMany(report => report.Data.Changes).Where(change => change.At >= cutoff))
+                .OrderByDescending(change => change.At).Take(200)
+        };
+    }).OrderBy(report => report.Realm));
+});
+
 api.MapGet("/inventory/characters", async (string guild) =>
     Results.Ok((await AllCharacters(guild)).Select(c => new { c.Id, c.Name, c.Realm, reportedBy = c.Owner })));
 
-api.MapGet("/inventory/{id}", async (string guild, string id) =>
+api.MapGet("/inventory/{id}", async (HttpContext http, string guild, string id, bool? progression) =>
 {
     var character = (await AllCharacters(guild)).SingleOrDefault(c => c.Id == id);
     if (character is null) return Results.NotFound();
+    var ownCharacter = ((Member)http.Items[typeof(Member)]!).Id == character.Owner;
+    var categories = progression == true
+        ? ownCharacter ? new[] { "equipment", "xp", "professions", "recipes", "quests" }
+            : new[] { "xp", "professions", "recipes", "quests" }
+        : ReportCategories.Character;
     return await store.Access(character, false, state => Results.Ok(new
     {
         character.Name,
         character.Realm,
         reportedBy = character.Owner,
-        sections = ReportCategories.Character.Select(category =>
+        sections = categories.Select(category =>
         {
             var shared = state.Shared.Contains(category);
             var observed = shared ? state.Sections.GetValueOrDefault(category) : null;
@@ -278,6 +324,137 @@ api.MapGet("/inventory/{id}", async (string guild, string id) =>
             };
         }).ToArray()
     }));
+});
+
+api.MapGet("/market/history", async (string guild, long? itemId, string? query,
+    MarketItemCatalog catalog, CancellationToken cancellationToken) =>
+{
+    var search = query?.Trim();
+    if (itemId is <= 0 || (search?.Length ?? 0) > 128 || itemId.HasValue == !string.IsNullOrEmpty(search))
+        return Results.BadRequest();
+    var names = new Dictionary<long, string>();
+    var history = new List<MarketQuote>();
+    foreach (var character in await AllCharacters(guild))
+        history.AddRange(await store.Access(character, false, state =>
+        {
+            if (search is not null) AddStockNames(state, names, search, null);
+            if (!state.Shared.Contains("market")) return Array.Empty<MarketQuote>();
+            var current = state.Sections.TryGetValue("market", out var observation) ? MarketContract.Quotes(observation) : [];
+            return state.MarketHistory.Concat(current).Where(quote => itemId is null || quote.ItemId == itemId).ToArray();
+        }));
+    if (itemId is null && history.Any(quote => !names.ContainsKey(quote.ItemId)))
+        foreach (var (id, name) in await catalog.Find(search!, cancellationToken)) names.TryAdd(id, name);
+    return Results.Ok(history.OrderBy(quote => quote.ExportedAt)
+        .Where(quote => itemId is not null || names.ContainsKey(quote.ItemId))
+        .DistinctBy(MarketContract.HistoryKey)
+        .OrderByDescending(quote => quote.PriceObservedAt ?? quote.ExportedAt)
+        .Take(2000).Reverse().Select(quote => quote with { Name = names.GetValueOrDefault(quote.ItemId) }));
+});
+
+api.MapGet("/gear/candidates", async (string guild) =>
+{
+    var recipes = await Search(guild, ["recipes"], data => data.EnumerateArray()
+        .Where(row => row.TryGetProperty("outputItemId", out var id) && id.ValueKind == JsonValueKind.Number)
+        .Select(row => row.GetProperty("outputItemId").GetInt64()).ToArray());
+    var outputs = recipes.SelectMany(row => row.Result as long[] ?? []).Distinct().Take(24).ToArray();
+    var listings = new List<MarketQuote>();
+    foreach (var character in await AllCharacters(guild))
+        listings.AddRange(await store.Access(character, false, state => state.Shared.Contains("market") &&
+            state.Sections.TryGetValue("market", out var observation)
+            ? MarketContract.Quotes(observation).Where(quote => quote.Kind == "lowest-listing").ToArray()
+            : Array.Empty<MarketQuote>()));
+    var scanned = (await SharedAuctionScans(guild)).Take(12)
+        .SelectMany(snapshot => snapshot.Scan.Tiers.Select(tier => tier.ItemId)).Select(id => (long)id).Distinct().Take(18);
+    var priced = listings.OrderByDescending(quote => quote.PriceObservedAt ?? quote.ExportedAt)
+        .DistinctBy(quote => quote.ItemId).Take(36).Select(quote => quote.ItemId);
+    return Results.Ok(new { recipeOutputs = outputs, pricedItems = scanned.Concat(priced).Distinct().Take(36) });
+});
+
+async Task<List<AuctionObservation>> SharedAuctionScans(string guild)
+{
+    var scans = new List<AuctionObservation>();
+    foreach (var character in await AllCharacters(guild))
+        scans.AddRange(await store.Access(character, false, state =>
+        {
+            if (!state.Shared.Contains("auction") || !state.Sections.TryGetValue("auction", out var current))
+                return Array.Empty<AuctionObservation>();
+            return state.AuctionHistory.Prepend(current).Select(observation => new AuctionObservation(
+                observation.ObservedAt, observation.SyncedAt, AuctionContract.Read(observation.Data))).ToArray();
+        }));
+    return scans.OrderByDescending(snapshot => snapshot.ObservedAt).ThenByDescending(snapshot => snapshot.SyncedAt).ToList();
+}
+
+api.MapGet("/market/scans", async (string guild, int itemId, string? market, int? quantity, long? observedAtUnix) =>
+{
+    if (itemId <= 0 || quantity is < 1 or > 100_000 || observedAtUnix is <= 0 || market?.Length > 150)
+        return Results.BadRequest();
+    var scoped = (await SharedAuctionScans(guild)).Where(snapshot => snapshot.Scan.RequestedItems.Contains(itemId)).ToArray();
+    var markets = scoped.Select(snapshot => snapshot.Scan.Market).Distinct().ToArray();
+    var history = scoped.Where(snapshot => snapshot.Scan.Market == (market ?? markets.FirstOrDefault()))
+        .DistinctBy(snapshot => snapshot.ObservedAt.ToUnixTimeSeconds()).Take(100).ToArray();
+    var selected = history.FirstOrDefault(snapshot => observedAtUnix is null ||
+        snapshot.ObservedAt.ToUnixTimeSeconds() == observedAtUnix);
+
+    return Results.Ok(new
+    {
+        markets,
+        history = history.Select(snapshot => new
+        {
+            snapshot.ObservedAt,
+            snapshot.Scan.Partial,
+            variants = snapshot.Scan.Tiers.Where(tier => tier.ItemId == itemId).GroupBy(tier => tier.Variant)
+                .Select(group => new { variant = group.Key, lowUnitCopper = group.Min(tier => tier.UnitCopper),
+                    highUnitCopper = group.Max(tier => tier.UnitCopper), units = group.Sum(tier => (long)tier.StackSize * tier.ListingCount) })
+        }),
+        selected = selected is null ? null : new
+        {
+            selected.ObservedAt,
+            selected.SyncedAt,
+            selected.Scan.Market,
+            selected.Scan.Partial,
+            selected.Scan.RowsRead,
+            selected.Scan.RowsReported,
+            variants = selected.Scan.Tiers.Where(tier => tier.ItemId == itemId).GroupBy(tier => tier.Variant).Select(group =>
+            {
+                var tiers = group.OrderBy(tier => tier.UnitCopper).ThenBy(tier => tier.StackSize).ToArray();
+                return new { variant = group.Key, tiers, estimate = AuctionContract.Estimate(tiers, quantity ?? 1) };
+            })
+        }
+    });
+});
+
+api.MapGet("/crafting/estimate", async (string guild, long outputItemId, string? market) =>
+{
+    if (outputItemId <= 0 || market?.Length > 150) return Results.BadRequest();
+    var rows = await Search(guild, ["recipes"], data => data.EnumerateArray().Where(recipe =>
+        recipe.TryGetProperty("outputItemId", out var id) && id.ValueKind == JsonValueKind.Number &&
+        id.GetInt64() == outputItemId).ToArray());
+    var recipes = rows.SelectMany(row => (row.Result as JsonElement[] ?? []).Select(recipe => (row.Character, Recipe: recipe))).ToArray();
+    var scans = await SharedAuctionScans(guild);
+    var markets = scans.Select(snapshot => snapshot.Scan.Market).Distinct().ToArray();
+    market ??= markets.FirstOrDefault();
+    var selected = scans.Where(snapshot => snapshot.Scan.Market == market).ToArray();
+    return Results.Ok(new { markets, market, recipes = recipes.Select(match =>
+    {
+        var reagents = match.Recipe.TryGetProperty("reagents", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().GroupBy(row => row.GetProperty("itemId").GetInt64()).Select(group =>
+                new { itemId = group.Key, quantity = group.Sum(row => (decimal)row.GetProperty("quantity").GetInt64()) }).ToArray() : null;
+        return new
+        {
+            match.Character,
+            name = match.Recipe.GetProperty("name").GetString(),
+            reagents = reagents?.Select(reagent =>
+            {
+                var latest = selected.FirstOrDefault(snapshot => snapshot.Scan.RequestedItems.Any(id => id == reagent.itemId));
+                var tiers = latest?.Scan.Tiers.Where(tier => tier.ItemId == reagent.itemId).ToArray() ?? [];
+                var ambiguous = tiers.Select(tier => tier.Variant).Distinct().Skip(1).Any();
+                var estimate = tiers.Length == 0 || ambiguous || reagent.quantity > 100_000 ? null :
+                    AuctionContract.Estimate(tiers, (int)reagent.quantity);
+                return new { reagent.itemId, reagent.quantity, latest?.ObservedAt, partial = latest?.Scan.Partial,
+                    ambiguous, estimate };
+            })
+        };
+    }) });
 });
 
 api.MapGet("/market/prices", async (string guild, string? itemId, string? query, string? market,
@@ -301,19 +478,7 @@ api.MapGet("/market/prices", async (string guild, string? itemId, string? query,
     {
         quotes.AddRange(await store.Access(character, false, state =>
         {
-            foreach (var category in new[] { "bags", "bank" })
-            {
-                if (!state.Shared.Contains(category) || !state.Sections.TryGetValue(category, out var inventory))
-                    continue;
-                foreach (var item in inventory.Data.EnumerateArray())
-                {
-                    var id = item.GetProperty("itemId").GetInt64();
-                    if (item.TryGetProperty("name", out var label) && label.ValueKind == JsonValueKind.String &&
-                        label.GetString() is { } name &&
-                        (numericId is null ? name.Contains(search, StringComparison.OrdinalIgnoreCase) : id == numericId))
-                        names.TryAdd(id, name);
-                }
-            }
+            AddStockNames(state, names, search, numericId);
             if (!state.Shared.Contains("market") || !state.Sections.TryGetValue("market", out var observation))
                 return Array.Empty<MarketQuote>();
             return observation.Data.EnumerateArray()
@@ -334,6 +499,22 @@ api.MapGet("/market/prices", async (string guild, string? itemId, string? query,
         .OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).ThenBy(q => q.ItemId)
         .ThenBy(q => q.Market).ThenBy(q => q.Source).ThenBy(q => q.Kind));
 });
+
+static void AddStockNames(CharacterState state, Dictionary<long, string> names, string query, long? itemId)
+{
+    foreach (var category in new[] { "bags", "bank" })
+    {
+        if (!state.Shared.Contains(category) || !state.Sections.TryGetValue(category, out var inventory)) continue;
+        foreach (var item in inventory.Data.EnumerateArray())
+        {
+            var id = item.GetProperty("itemId").GetInt64();
+            if (item.TryGetProperty("name", out var label) && label.ValueKind == JsonValueKind.String &&
+                label.GetString() is { } name &&
+                (itemId is null ? name.Contains(query, StringComparison.OrdinalIgnoreCase) : id == itemId))
+                names.TryAdd(id, name);
+        }
+    }
+}
 
 api.MapGet("/materials", async (string guild, string? itemId, string? query) =>
 {
@@ -396,14 +577,17 @@ api.MapGet("/materials/unnamed", async (string guild) =>
     }).Where(row => row.items.Length > 0));
 });
 
-api.MapGet("/crafters", async (string guild, string query) =>
+api.MapGet("/crafters", async (string guild, string? query, long? outputItemId) =>
 {
-    if (string.IsNullOrWhiteSpace(query)) return Results.BadRequest();
+    if (outputItemId is <= 0 || outputItemId.HasValue == !string.IsNullOrWhiteSpace(query)) return Results.BadRequest();
+    var search = query?.Trim() ?? "";
     return Results.Ok(await Search(guild, ["recipes"], recipes =>
         recipes.EnumerateArray().Where(r =>
-            r.GetProperty("name").GetString()!.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            outputItemId.HasValue ? r.TryGetProperty("outputItemId", out var output) &&
+                output.ValueKind == JsonValueKind.Number && output.GetInt64() == outputItemId.Value :
+            r.GetProperty("name").GetString()!.Contains(search, StringComparison.OrdinalIgnoreCase) ||
             (r.TryGetProperty("recipeId", out var id) && id.ValueKind == JsonValueKind.Number &&
-             long.TryParse(query, out var wanted) && id.GetInt64() == wanted)).ToArray()));
+             long.TryParse(search, out var wanted) && id.GetInt64() == wanted)).ToArray()));
 });
 
 async Task<List<SearchRow>> Search(string guild, string[] categories, Func<JsonElement, object> match)
@@ -427,6 +611,7 @@ async Task<List<SearchRow>> Search(string guild, string[] categories, Func<JsonE
 app.Run();
 
 record Roster(Member[] Members, Character[] Characters);
+record AuctionObservation(DateTimeOffset ObservedAt, DateTimeOffset SyncedAt, AuctionScan Scan);
 record Sharing(bool Enabled, long Generation);
 record SearchRow(string CharacterId, string Character, string Realm, string Category, string Status,
     DateTimeOffset? ObservedAt, DateTimeOffset? SyncedAt, object? Result);

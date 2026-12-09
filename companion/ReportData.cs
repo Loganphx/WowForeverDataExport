@@ -10,7 +10,50 @@ static class ReportData
         "quests" => Collection(Table(data), Quest),
         "market" => Table(data).Values.Select(row => Market(Table(row))).ToArray(),
         "recipes" => Entries(data, Recipe),
+        "presence" => Presence(Table(data)),
         _ => throw new FormatException("Unsupported character report category.")
+    };
+
+    static object Presence(Dictionary<object, object?> data) => new
+    {
+        guild = Text(data, "guild"),
+        realm = Text(data, "realm"),
+        online = Table(data.GetValueOrDefault("online")).Values.Select(value => value as string ??
+            throw new FormatException("Invalid guild character name.")).ToArray(),
+        changes = Entries(data.GetValueOrDefault("changes"), row => new
+        {
+            name = Text(row, "name"),
+            at = Integer(row, "at"),
+            online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
+        })
+    };
+
+    public static object Auction(object? data, object? backlog) => AuctionPayload(Table(data), backlog is null ? null :
+        Entries(backlog, entry => new
+        {
+            observedAtUnix = Integer(entry, "observedAtUnix"),
+            data = AuctionPayload(Table(entry.GetValueOrDefault("data")), null)
+        }));
+
+    static object AuctionPayload(Dictionary<object, object?> scan, object[]? backlog) => new
+    {
+        version = Integer(scan, "version"),
+        market = Text(scan, "market"),
+        startedAtUnix = Integer(scan, "startedAtUnix"),
+        rowsReported = Integer(scan, "rowsReported"),
+        rowsRead = Integer(scan, "rowsRead"),
+        partial = scan.GetValueOrDefault("partial") is bool partial ? partial : throw new FormatException("Missing scan coverage."),
+        requestedItems = Table(scan.GetValueOrDefault("requestedItems")).Values.Select(item =>
+            item is long id ? id : throw new FormatException("Invalid scan item ID.")).ToArray(),
+        backlog,
+        tiers = Entries(scan.GetValueOrDefault("tiers"), tier => new
+        {
+            itemId = Integer(tier, "itemId"),
+            variant = tier.GetValueOrDefault("variant") as string,
+            stackCopper = Integer(tier, "stackCopper"),
+            stackSize = Integer(tier, "stackSize"),
+            listingCount = Integer(tier, "listingCount")
+        })
     };
 
     static object Recipe(Dictionary<object, object?> row) => new

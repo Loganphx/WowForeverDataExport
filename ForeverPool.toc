@@ -3,10 +3,13 @@
 ## Notes: Character snapshots and an in-game report
 ## Version: 0.3.2
 ## OptionalDeps: Mastercraft, TradeSkillMaster
+## SavedVariables: ForeverPoolAuctionSettings
 ## SavedVariablesPerCharacter: ForeverPoolExport
 CharacterReport.lua
 Travel.lua
 MarketReport.lua
+GuildPresence.lua
+AuctionScan.lua
 ScreenProbe.lua
 LiveExport.lua
 Panel.lua

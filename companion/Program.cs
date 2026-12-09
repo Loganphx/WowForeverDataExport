@@ -202,7 +202,8 @@ static Dictionary<string, Section> BuildSections(Dictionary<object, object?> exp
         var data = section.GetValueOrDefault("data");
         object payload = category == "gold"
             ? Integer(section, "data")
-            : category is "market" or "recipes" || ReportCategories.Progress.Contains(category) ? ReportData.Map(category, data)
+            : category == "auction" ? ReportData.Auction(data, export.GetValueOrDefault("auctionBacklog"))
+            : category is "market" or "recipes" or "presence" || ReportCategories.Progress.Contains(category) ? ReportData.Map(category, data)
             : Table(data).Values.Select(value =>
             {
                 var slot = Table(value);

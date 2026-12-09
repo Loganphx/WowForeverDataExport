@@ -68,7 +68,7 @@ The Windows .NET companion polls immediately, then once per minute. Each invocat
 
 ### Windows desktop app
 
-Double-click **Forever Pool Companion.exe** in [companion/desktop/bin/travel-timeline](companion/desktop/bin/travel-timeline). Keep the executable and its bundled files together. Use **Auto sync all** for local use without API or token setup.
+Double-click **Forever Pool Companion.exe** in [companion/desktop/bin/guild-presence](companion/desktop/bin/guild-presence). Keep the executable and its bundled files together. Use **Auto sync all** for local use without API or token setup.
 
 1. Use the suggested WoW folder or browse to **World of Warcraft** or **_forever_**.
 2. Select the categories to include once, then click **Auto sync all**. The app finds all Forever Pool SavedVariables exports and imports existing and new characters on its minute poll. Use **Open local dashboard** to view the data.
@@ -181,9 +181,33 @@ The [hosting guide](deploy/HOSTING.md) covers Render, private member invites, an
 
 Market is a separate checkbox. Use the **Auction prices** search with a name or item ID. The market results include Mastercraft's saved listings with original timestamps and TSM's cached minimum buyouts and market averages. TSM quote age is unknown. Coverage includes recent Mastercraft records and a limited set of TSM queries, so a missing quote does not indicate item availability. The import never starts an auction scan or writes to the auction house.
 
+The dashboard opens on **Gear and progression**. Select one of your characters with shared equipment, pick a worn slot and choose a stat to improve. **Find upgrades for this slot** checks up to 36 recently quoted item IDs and 24 learned recipe outputs against the equipped item's base stats. Open a suggestion or enter an item ID to see base armor and primary stat changes, known level requirements, shared price quotes and any matching learned recipe. Its item details come from Warcraft DB. The shortlist uses the selected stat and the observed level. Verify class, weapon skill, special effects and other requirements in game. Guildmate pages show level and XP, professions, learned recipes and active quests.
+
+Use **Auction price history** to look up an item by name or ID, or click **History** next to a quote. The chart keeps markets, sources and quote types separate. It shows only reported samples, including the current snapshot already on the API. Repeated Mastercraft observations collapse to one point. Distinct cached TSM values are sampled once per UTC export day, with the underlying price age labeled unknown. The API keeps up to 12,000 historical samples per reporting character and returns up to 2,000 per search. Revoking market sharing removes that character's contributed samples. Earlier overwritten snapshots cannot be recovered.
+
+### Guild presence
+
+The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. The **Presence** companion option shares the online names and recent observed logons and logoffs with the private dashboard for that guild. The dashboard shows the last observed and synced times, and lists observed changes from the past 24 hours. It treats the first roster as a baseline and does not infer logoffs from incomplete rosters or gaps in observation. WoW writes this report through SavedVariables on reload or normal logout, so the dashboard can lag behind the in-game report.
+
+### Forever Pool auction scans
+
+Click **Forever Pool: Scan** along the top edge of the auction house window to scan Mithril Ore, Mithril Bars and Thorium Bars. The same scan is available from the Forever Pool panel. Run `/fpool scan 3858 3860 12359` to choose up to 12 item IDs. The addon requests the client's replicated listing response and keeps buyout stack prices, stack sizes and listing counts for the requested IDs. Item-link variants are kept when returned. The read is player-triggered and follows a 15-minute cooldown. The addon keeps the latest three completed scans in SavedVariables while the client is open or between writes. A normally closed client or UI reload lets WoW write the file. The companion polls the saved file with **Auction** selected. This category has its own sharing and revocation control. Third-party **Market** quotes remain separate.
+
+In **Forever Pool auction scans**, select a market and observation. Compare whole-stack buyout totals and observed price tiers, then enter the number of units to price. The estimate takes the lowest unit-price stacks first, can buy extra units to finish a whole stack, and reports units without a price. The scan history shows the price range and units observed per variant. Its scope is the response for the selected IDs. Unreadable rows or truncated tiers are marked partial. A missing item is shown as unobserved. Prices are listing observations. The API retains up to 24 scans per reporting character and rejects replayed exports from before a revocation.
+
+In a gear comparison, select **Estimate reagent cost** when there is a learned recipe. This prices the full reagent list using the latest scan for each input in the selected market. Partial scans, observation timestamps, missing quantities and ambiguous variants stay visible. To estimate a smaller purchase for a reagent you already have, open its scan estimate and enter the remaining quantity.
+
+#### First auction scan in-game smoke test
+
+1. Log into Forever **US PvP** as Logan Phx, open the auction house and browse **Mithril Ore**. Write down buyout price and size for two visible stacks.
+2. Click **Forever Pool: Scan** above the auction house window. The button includes Mithril Ore, Mithril Bars, and Thorium Bars. The status next to the button shows when it is waiting and how many auction rows it has processed. Keep the auction house open until the scan reports completion, then verify the Forever Pool panel's Activity tab shows the scan. Log out normally or reload once to verify the SavedVariables write. This is the manual export check.
+3. Open the updated companion with **Auction** selected and use local sync. Open **Forever Pool auction scans**, enter `3858` and `40`, and compare the listed prices and sizes against the game. Confirm market context, observed and synced times, any missing units, and the estimate's whole-stack total.
+4. After the cooldown, repeat a scan and confirm both observations remain available. If an attempt is interrupted or produces no response, confirm the previous observation remains available.
+5. Open your crafting window and capture the actual Warder recipe. On a later scan use `/fpool scan` with its reagent IDs. Compare the Warder item against the equipped slot, then select **Estimate reagent cost**. Record any unreadable variant, missing input or inconsistent quantity in the client test notes.
+
 ### Travel map
 
-Local travel is on by default. The addon records a waypoint about once a minute and on zone changes, with map ID and coordinates to two decimal places when available. It keeps up to 1,001 recent points, and the dashboard shows points from the past seven days. WoW writes the trail on normal logout or reload. In the character report, pick a zone under **Travel map** to see its breadcrumbs over the zone art, or use **Location history** to browse waypoints across zones by date and exact timestamp. Select an entry to switch the map and highlight that waypoint.
+Local travel is on by default. The addon records a waypoint about once a minute and on zone changes, with map ID and coordinates to two decimal places when available. It keeps up to 1,001 recent points, and the inventory API returns points from the past seven days. WoW writes the trail on normal logout or reload.
 
 Map art uses the Forever client's tile IDs and the same public Warcraft DB image service as item icons. The browser requests tile IDs only. A coordinate grid remains available when art cannot load. Exact travel stays local unless you explicitly turn on **Share exact travel with guild** before starting guild sync. Use **/fpool travel off** to stop taking new points, or select Travel and revoke the shared category to remove the previously synced trail.
 

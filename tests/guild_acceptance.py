@@ -1,4 +1,5 @@
 from acceptance_support import dotnet_executable
+from datetime import datetime, timezone, timedelta
 
 import argparse
 import json
@@ -44,9 +45,15 @@ def call(path, token=alice, payload=None, expected=200):
 
 
 prices = "/market/prices?itemId=12359"
+history = "/market/history?itemId=12359"
+scans = "/market/scans?itemId=3858&quantity=40"
 inventory = "/inventory/characters"
 call(inventory, None, expected=401)
 call(inventory, other, expected=403)
+call(history, None, expected=401)
+call(history, other, expected=403)
+call(scans, other, expected=403)
+call("/presence", other, expected=403)
 if args.verify_persisted:
     assert len(call(inventory)) == 2
     owned = call("/characters")
@@ -54,7 +61,11 @@ if args.verify_persisted:
     sections = call("/inventory/" + owned[0]["id"])["sections"]
     assert next(s for s in sections if s["category"] == "bags")["data"][0]["quantity"] == 12
     assert call(prices) == []
-    print("PASS PostgreSQL retains character registration, uploaded stock and market revocation after API restart")
+    assert call(history) == []
+    assert [q["copper"] for q in call("/market/history?itemId=12358")] == [800, 900]
+    sample = call(scans)
+    assert len(sample["history"]) == 1 and sample["selected"]["market"].endswith("Horde")
+    print("PASS PostgreSQL retains auction history, first-party scan data and revocation after API restart")
     raise SystemExit
 
 with tempfile.TemporaryDirectory() as folder:
@@ -66,7 +77,13 @@ with tempfile.TemporaryDirectory() as folder:
     document = json.loads(preview)
     assert set(document["sections"]) == {"bags", "market"}
     assert call(inventory) == []
-    worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market"], env=env)
+    scan_preview = subprocess.check_output(engine + ["guild-preview", folder, guild, args.url, "auction"], env=env)
+    auction_preview = json.loads(scan_preview)["sections"]
+    assert set(auction_preview) == {"auction"} and len(auction_preview["auction"]["data"]["backlog"]) == 1
+    presence_preview = subprocess.check_output(engine + ["guild-preview", folder, guild, args.url, "presence"], env=env)
+    presence_fixture = json.loads(presence_preview)["sections"]["presence"]["data"]
+    assert presence_fixture["online"] == ["Friend-Realm"] and presence_fixture["changes"][0]["online"] is True
+    worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market", "auction"], env=env)
     try:
         for _ in range(40):
             existing = call("/characters")
@@ -81,9 +98,12 @@ with tempfile.TemporaryDirectory() as folder:
 
     alice_id = existing[0]["id"]
     identity = {"guid": "Player-fixture-guild", "realm": "US PvP", "name": "Fixture Guild Reporter", "categories": ["bags"]}
-    bob_report = call("/reporting/characters", bob, identity)
+    bob_report = call("/reporting/characters", bob, {**identity, "categories": ["market", "recipes", "auction", "presence"]})
     assert bob_report["id"] != alice_id
     assert call("/inventory/" + alice_id, bob)["reportedBy"] == "alice"
+    progression = "/inventory/" + alice_id + "?progression=true"
+    assert {s["category"] for s in call(progression, bob)["sections"]} == {"xp", "professions", "recipes", "quests"}
+    assert {s["category"] for s in call(progression)["sections"]} == {"equipment", "xp", "professions", "recipes", "quests"}
     alice_route = "/characters/" + alice_id
     same = call("/reporting/characters", alice, {**identity, "categories": ["market"]})
     assert same["id"] == alice_id
@@ -95,8 +115,105 @@ with tempfile.TemporaryDirectory() as folder:
     assert call("/market/prices?itemId=12358") == []
     assert {q["name"] for q in call("/market/prices?itemId=thorium")} == {"Thorium Bar"}
     assert len(call("/market/prices?query=thorium")) == 3
+    assert len(call(history)) == 3
+    market = {"itemId": 12359, "market": "us-pvp-Alliance", "source": "Mastercraft", "kind": "lowest-listing"}
+    def snapshot(generation, observed, rows):
+        return {"version": 1, "generation": generation,
+                "sections": {"market": {"observedAt": observed, "data": rows}}}
+
+    earlier = {**market, "copper": 4200, "priceObservedAtUnix": 1735815600}
+    later = {**market, "copper": 4600, "priceObservedAtUnix": 1735820000}
+    update = snapshot(same["generation"], "2025-01-02T16:00:00Z", [earlier, later])
+    assert call(alice_route + "/snapshot", alice, update)["accepted"] == ["market"]
+    assert call(alice_route + "/snapshot", alice, update)["accepted"] == []
+    assert call(alice_route + "/snapshot", alice,
+                snapshot(same["generation"], "2025-01-02T15:00:00Z", [earlier]))["accepted"] == []
+    assert [q["copper"] for q in call(history) if q["source"] == "Mastercraft"] == [4200, 4600]
+    assert len([q for q in call(history) if q["source"] == "TSM"]) == 2
+    assert {q["name"] for q in call("/market/history?query=thorium")} == {"Thorium Bar"}
+    bob_route = "/characters/" + bob_report["id"] + "/snapshot"
+    second = {**earlier, "itemId": 12358, "copper": 800}
+    call(bob_route, bob, snapshot(bob_report["generation"], "2025-01-02T16:00:00Z", [second]))
+    call(bob_route, bob, snapshot(bob_report["generation"], "2025-01-02T17:00:00Z",
+                                [{**second, "copper": 900, "priceObservedAtUnix": 1735820000}]))
+    call(bob_route, bob, {"version": 1, "generation": bob_report["generation"], "sections": {
+        "recipes": {"observedAt": "2025-01-02T17:00:00Z", "data": [{"name": "Fixture Warder gear", "outputItemId": 12358,
+            "reagents": [{"itemId": 3858, "quantity": 28}, {"itemId": 3858, "quantity": 11},
+                         {"itemId": 3860, "quantity": 1}, {"itemId": 12359, "quantity": 3}]}]}}})
+    craft_matches = call("/crafters?outputItemId=12358")
+    assert [r["characterId"] for r in craft_matches if r["result"]] == [bob_report["id"]]
+    candidates = call("/gear/candidates")
+    assert candidates["recipeOutputs"] == [12358] and set(candidates["pricedItems"]) == {12358, 12359, 3858, 3860}
     call(alice_route + "/sharing/market", alice, change)
     assert call(prices) == []
+    assert call(history) == []
+    call(alice_route + "/snapshot", alice, update, expected=409)
+    assert call(history) == []
     rediscovered = call("/reporting/characters", alice, {**identity, "categories": ["market"]})
     assert "market" not in rediscovered["shared"]
+
+    first_scan = call(scans)["selected"]
+    assert first_scan["variants"][0]["estimate"] == {"requestedUnits": 40, "purchasedUnits": 40, "copper": 7500, "missingUnits": 0}
+    assert call("/market/scans?itemId=3858&quantity=39")["selected"]["variants"][0]["estimate"]["purchasedUnits"] == 40
+    assert call("/market/scans?itemId=3858&quantity=45")["selected"]["variants"][0]["estimate"]["missingUnits"] == 5
+    assert len(call("/market/scans?itemId=3860")["selected"]["variants"]) == 2
+    assert call("/market/scans?itemId=12359")["selected"]["variants"] == []
+    assert call("/market/scans?itemId=12358")["selected"] is None
+
+    recipe = call("/crafting/estimate?outputItemId=12358")["recipes"][0]
+    assert recipe["character"] == "Fixture Guild Reporter"
+    prices_by_reagent = {row["itemId"]: row for row in recipe["reagents"]}
+    assert prices_by_reagent[3858]["quantity"] == 39 and prices_by_reagent[3858]["estimate"]["copper"] == 7500
+    assert prices_by_reagent[3860]["ambiguous"] and prices_by_reagent[3860]["estimate"] is None
+    assert prices_by_reagent[12359]["estimate"] is None
+
+    def scan_snapshot(generation, observed, market, partial=True):
+        return {"version": 1, "generation": generation, "sections": {"auction": {"observedAt": observed, "data": {
+            "version": 1, "market": market, "startedAtUnix": 1735820010, "partial": partial,
+            "rowsReported": 135, "rowsRead": 130, "requestedItems": [3858], "tiers": [
+                {"itemId": 3858, "stackCopper": 1250, "stackSize": 10, "listingCount": 2}
+            ]}}}}
+
+    alliance = first_scan["market"]
+    alice_update = scan_snapshot(rediscovered["generation"], "2025-01-02T17:00:00Z", alliance)
+    call(alice_route + "/snapshot", alice,
+         scan_snapshot(rediscovered["generation"], "2025-01-02T17:00:00Z", alliance, partial=False), expected=400)
+    assert call(alice_route + "/snapshot", alice, alice_update)["accepted"] == ["auction"]
+    assert call(alice_route + "/snapshot", alice, alice_update)["accepted"] == []
+    older = scan_snapshot(rediscovered["generation"], "2025-01-02T16:00:00Z", alliance)
+    assert call(alice_route + "/snapshot", alice, older)["accepted"] == []
+    history_rows = call(scans)
+    assert len(history_rows["history"]) == 3 and history_rows["selected"]["partial"]
+    assert history_rows["selected"]["variants"][0]["estimate"]["missingUnits"] == 20
+    assert call(scans + "&observedAtUnix=1735819200")["selected"] == first_scan
+    horde = "US PvP / Region 1 / Horde"
+    call(bob_route, bob, scan_snapshot(bob_report["generation"], "2025-01-02T18:00:00Z", horde))
+    assert call(scans + "&market=" + quote(alliance))["selected"]["market"] == alliance
+    assert set(call(scans)["markets"]) == {alliance, horde}
+    disabled = call(alice_route + "/sharing/auction", alice, {"enabled": False, "generation": rediscovered["generation"]})
+    call(alice_route + "/snapshot", alice, alice_update, expected=409)
+    assert call(scans + "&market=" + quote(alliance))["selected"] is None
+    assert call(scans)["markets"] == [horde]
+
+    assert call("/presence") == []
+    observed = datetime.now(timezone.utc) - timedelta(seconds=5)
+    activity = {"guild": "Other Guild", "realm": "US PvP", "online": ["Friend-Realm"], "changes": [
+        {"name": "Friend-Realm", "at": int(observed.timestamp()), "online": True}]}
+    presence_upload = {"version": 1, "generation": bob_report["generation"], "sections": {
+        "presence": {"observedAt": observed.isoformat(), "data": activity}}}
+    assert call(bob_route, bob, presence_upload)["accepted"] == []
+    activity["guild"] = guild
+    assert call(bob_route, bob, presence_upload)["accepted"] == ["presence"]
+    result = call("/presence")[0]
+    assert result["online"] == ["Friend-Realm"] and result["changes"] == activity["changes"]
+    sharing = "/characters/" + bob_report["id"] + "/sharing/presence"
+    call(sharing, bob, {"enabled": False, "generation": bob_report["generation"]})
+    assert call("/presence") == []
+    call(bob_route, bob, presence_upload, expected=409)
+    enabled = call(alice_route + "/sharing/auction", alice, {"enabled": True, "generation": disabled["generation"]})
+    assert call(alice_route + "/snapshot", alice, {**alice_update, "generation": enabled["generation"]})["accepted"] == []
+    assert call(scans)["markets"] == [horde]
     print("PASS guild preview, self-report enrollment, member ownership, source-specific AH timestamps, and revocation")
+    print("PASS scoped progression, recipe output lookup, pooled auction history, stale upload rejection and revocation")
+    print("PASS first-party scan export, variants, separate markets, partial and historical depth, stack estimates and unpriced reagents")
+    print("PASS guild presence preview, private reads, matching in-game guild and revocation")

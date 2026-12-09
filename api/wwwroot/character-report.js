@@ -2,9 +2,8 @@ const reportSections = [
     ['xp', 'Experience', renderExperience],
     ['professions', 'Professions', renderProfessions],
     ['equipment', 'Equipped gear', renderGear],
-    ['reputations', 'Reputations', renderReputations],
     ['quests', 'Active quests', renderQuests],
-    ['travel', 'Travel history', renderTravel]
+    ['recipes', 'Learned recipes', renderRecipes]
 ];
 
 function renderCharacterReport(sections) {
@@ -72,6 +71,15 @@ function renderProfessions(card, data) {
         li.append(rowHeading(profession.name, balance));
         if (maximum > 0) li.append(progressMeter(profession.name + ' rank ' + balance, profession.rank, maximum));
     });
+}
+
+function renderRecipes(card, recipes) {
+    const details = document.createElement('details');
+    details.append(textElement('summary', recipes.length.toLocaleString() + ' learned recipes'));
+    listReport(details, recipes, 'No learned recipes observed', (li, recipe) => {
+        li.append(rowHeading(recipe.name, recipe.outputItemId ? 'Output #' + recipe.outputItemId : ''));
+    });
+    card.append(details);
 }
 
 function renderTravel(card, points) {

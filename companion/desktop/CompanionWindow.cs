@@ -21,7 +21,7 @@ sealed class CompanionWindow : Form
     readonly CheckBox[] categories = {
         Category("Bags"), Category("Bank"), Category("Gold"), Category("XP"),
         Category("Professions"), Category("Equipment"), Category("Reputations"), Category("Quests"),
-        Category("Recipes"), Category("Market"), Category("Travel")
+        Category("Recipes"), Category("Market"), Category("Auction"), Category("Presence"), Category("Travel")
     };
     readonly TextBox output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     readonly CheckBox hostedTravel = Category("Share exact travel with guild");

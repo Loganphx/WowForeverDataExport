@@ -41,6 +41,9 @@ jobs:
           sudo apt-get install -y -qq lua5.1
           for script in ./*.lua; do luac5.1 -p "$script"; done
           for script in api/wwwroot/*.js; do node --check "$script"; done
+          lua5.1 tests/auction_scan.lua
+          lua5.1 tests/auction_button.lua
+          lua5.1 tests/presence.lua
       - name: Run fixture, report, MCP, and guild acceptance tests
         env:
           FOREVER_POOL_TEST_POSTGRES: 'Host=127.0.0.1;Port=5432;Database=pool;Username=pool;Password=fixture-only'

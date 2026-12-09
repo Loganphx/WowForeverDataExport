@@ -43,6 +43,21 @@ th, td { padding: .75rem; border-bottom: 1px solid #3c4d5a; }
 .stack-count { position: absolute; z-index: 1; bottom: .09rem; right: .13rem; color: white; font-weight: 700; line-height: 1; font-size: .78rem; text-shadow: 0 1px 2px black, 0 0 3px black, 0 0 3px black; }
 @media (max-width: 650px) { .inventory-panels { grid-template-columns: 1fr; } }
 [hidden] { display: none !important; }
+.market-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.market-actions button { padding: .35rem .5rem; white-space: nowrap; }
+#gear-upgrades { margin-bottom: .8rem; }
+#gear-compare, #gear-find { padding: .65rem 0; background: transparent; }
+#history { margin-top: 2rem; scroll-margin-top: 1rem; }
+.history-series { max-width: 32rem; }
+.history-series select { max-width: 100%; }
+.history-plot { margin-top: .8rem; padding: 1rem; border: 1px solid #384b5f; border-radius: .8rem; background: #17232e; }
+.history-plot svg { display: block; width: 100%; background: #111820; border-block: 1px solid #384b5f; fill: #f2cf85; }
+.history-dates { display: flex; justify-content: space-between; gap: .5rem; color: #b9c7d5; font-size: .85rem; }
+.scan-selectors { display: flex; flex-wrap: wrap; gap: .75rem; }
+.scan-variant { margin-block: .75rem; }
+.scan-variant td, .scan-variant th { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#scan-search { scroll-margin-top: 1rem; }
+.craft-estimate { margin-block: .75rem; }
 
 .item-tooltip { position: fixed; z-index: 20; box-sizing: border-box; width: max-content; max-width: min(22rem, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: .65rem .8rem; border: 1px solid #c39a50; border-radius: .45rem; background: #101722; color: #e9edf1; box-shadow: 0 .35rem 1.25rem #0009; pointer-events: none; overflow-wrap: anywhere; }
 .item-tooltip.pinned { pointer-events: auto; }

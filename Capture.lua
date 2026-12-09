@@ -96,6 +96,12 @@ local function currentExport()
     return export
 end
 
+function addon.guildPresenceExport()
+    local export = currentExport()
+    if export then export.name, export.realm = UnitName("player"), GetRealmName() end
+    return export
+end
+
 local function capture(automatic, only)
     local export = currentExport()
     if not export then report("Character GUID unavailable."); return end
@@ -167,6 +173,13 @@ SlashCmdList.FOREVERPOOL = function(command)
         addon.togglePanel()
         return
     end
+    if command == "scan" or command:match("^scan%s") then
+        local export = currentExport()
+        if not export then report("Character GUID unavailable."); return end
+        export.name, export.realm = UnitName("player"), GetRealmName()
+        addon.startAuctionScan(command:match("^scan%s+(.+)$"), export, report)
+        return
+    end
     if command == "live on" or command == "live off" then
         local enabled = command == "live on"
         if enabled then addon.setScreenProbe(false) end
@@ -213,6 +226,7 @@ SlashCmdList.FOREVERPOOL = function(command)
         local export = currentExport()
         if not export then report("Character GUID unavailable."); return end
         export.autoCapture = false
+        addon.resetGuildPresence()
         addon.setLiveExport(false)
         addon.refreshPanel()
         report("Automatic local capture disabled.")
@@ -231,7 +245,7 @@ SlashCmdList.FOREVERPOOL = function(command)
         return
     end
     if command ~= "capture" then
-        report("Use /fpool to open the panel, /fpool capture to refresh, or /fpool auto on/off to change automatic capture.")
+        report("Use /fpool to open the panel, /fpool capture to refresh, or /fpool scan [item IDs] at the auction house.")
         for event, unsupported in pairs(unsupportedEvents) do
             if unsupported then report("Client event unavailable: " .. event) end
         end

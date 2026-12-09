@@ -33,7 +33,7 @@ form.addEventListener('submit', async event => {
     table.hidden = true;
     body.replaceChildren();
     const search = query.trim();
-    const itemId = /^thorium bars?$/i.test(search) ? '12359' : search;
+    const itemId = search;
     const lookupById = kind !== 'crafters' && /^[1-9][0-9]*$/.test(itemId);
     if (!search) {
         status.textContent = 'Enter an item or recipe to search.';
@@ -44,29 +44,39 @@ form.addEventListener('submit', async event => {
     status.textContent = 'Searching...';
     try {
         const rows = await requestGuild('/' + path + '?' + params, signal);
-        if (kind === 'materials' && !lookupById) await addCatalogMatches(rows, search, signal);
         if (signal.aborted) return;
         setSearchHeaders(kind);
         for (const row of rows) {
             if (kind === 'market') {
                 const kindLabel = row.kind === 'market-average' ? 'Market average' :
                     row.kind === 'last-seen-listing' ? 'Last seen listing' : 'Lowest listing';
-                addSearchRow([row.name || 'Item #' + row.itemId, row.market, row.source, kindLabel + ' · ' + coinText(row.copper),
+                const result = addSearchRow([row.name || 'Item #' + row.itemId, row.market, row.source, kindLabel + ' · ' + coinText(row.copper),
                     row.priceObservedAt ? observed(row.priceObservedAt) : 'Price age unknown',
                     observed(row.exportedAt)]);
+                const actions = result.insertCell();
+                const history = textElement('button', 'History');
+                history.type = 'button';
+                history.addEventListener('click', () => showMarketHistory(row.itemId, row.name));
+                const compare = textElement('button', 'Compare gear');
+                compare.type = 'button';
+                compare.addEventListener('click', () => selectGearCandidate(row.itemId));
+                actions.className = 'market-actions';
+                const scan = textElement('button', 'Scan listings');
+                scan.type = 'button';
+                scan.addEventListener('click', () => openAuctionScans(row.itemId));
+                actions.append(history, scan, compare);
                 continue;
             }
-            if (row.status !== 'known' || !(lookupById ? row.result > 0 : row.result?.length)) continue;
-            const match = lookupById ? String(row.result) : kind === 'materials'
-                ? row.result.map(item => item.name + ' x ' + item.quantity).join(', ')
-                : row.result.map(recipe => recipe.observedAtUnix
+            if (row.status !== 'known' || !row.result?.length) continue;
+            const match = row.result.map(recipe => recipe.observedAtUnix
                     ? recipe.name + ' (observed ' + observed(recipe.observedAtUnix * 1000) + ')'
                     : recipe.name).join(', ');
             const cells = [row.character + ' (' + row.realm + ')', row.category, match,
                 observed(row.observedAt), row.syncedAt ? new Date(row.syncedAt).toLocaleString() : '—'];
             addSearchRow(cells);
         }
-        status.textContent = kind === 'market' && body.rows.length === 0 ? 'No shared auction prices match this search.' : '';
+        status.textContent = body.rows.length ? '' : kind === 'market'
+            ? 'No shared auction prices match this search.' : 'No shared learned recipes match this search.';
         table.hidden = body.rows.length === 0;
     } catch (error) {
         if (!signal.aborted) status.textContent = error.message;
@@ -76,11 +86,12 @@ form.addEventListener('submit', async event => {
 function addSearchRow(cells) {
     const row = body.insertRow();
     for (const cell of cells) row.insertCell().textContent = cell;
+    return row;
 }
 
 function setSearchHeaders(kind) {
     const labels = kind === 'market'
-        ? ['Item', 'Market', 'Source', 'Price per item', 'Price observed', 'Exported']
+        ? ['Item', 'Market', 'Source', 'Price per item', 'Price observed', 'Exported', 'Actions']
         : ['Character', 'Section', 'Result', 'Last observed', 'Last synced'];
     const header = table.tHead.rows[0];
     header.replaceChildren(...labels.map(label => {
@@ -95,30 +106,6 @@ function coinText(copper) {
     const gold = Math.floor(copper / 10000);
     const silver = Math.floor(copper / 100) % 100;
     return gold.toLocaleString() + 'g ' + silver + 's ' + (copper % 100) + 'c';
-}
-
-async function addCatalogMatches(rows, search, signal) {
-    const unnamed = await requestGuild('/materials/unnamed', signal);
-    const ids = [...new Set(unnamed.flatMap(row => row.items.map(item => item.itemId)))];
-    const query = search.toLowerCase();
-    const matches = new Map();
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(ids.length, 12) }, async () => {
-        while (!signal.aborted && next < ids.length) {
-            const id = ids[next++];
-            const metadata = await itemMetadata(id);
-            if (typeof metadata?.name === 'string' && metadata.name.toLowerCase().includes(query))
-                matches.set(id, metadata.name);
-        }
-    }));
-    const index = new Map(rows.map(row => [JSON.stringify([row.characterId, row.category]), row]));
-    for (const row of unnamed) {
-        const result = index.get(JSON.stringify([row.characterId, row.category]))?.result;
-        if (!Array.isArray(result)) continue;
-        for (const item of row.items) {
-            if (matches.has(item.itemId)) result.push({ ...item, name: matches.get(item.itemId) });
-        }
-    }
 }
 
 function requestGuild(path, signal) {

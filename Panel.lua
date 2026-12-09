@@ -1,6 +1,7 @@
 local _, addon = ...
 
-local panel, rows, tabs, autoButton, status, character
+local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus
+local auctionControls, auctionScanButton, auctionScanStatus
 local selected = 1
 local palette = {
     shell = { 0.071, 0.065, 0.056, 0.98 },
@@ -13,6 +14,7 @@ local palette = {
     text = { 0.92, 0.89, 0.81, 1 },
     muted = { 0.66, 0.64, 0.57, 1 },
     positive = { 0.66, 0.84, 0.69, 1 },
+    warning = { 0.96, 0.71, 0.54, 1 },
 }
 
 local function count(entries, singular, plural)
@@ -50,6 +52,11 @@ local views = {
         { "recipes", "Recipes", function(data) return count(data, "recipe", "recipes") end, "Open a profession window" },
     } },
     { name = "Activity", entries = {
+        { "presence", "Guild online", function(data)
+            local last = data.changes[#data.changes]
+            return count(data.online, "online", "online") .. (last and (" | " .. last.name .. (last.online and " logged on" or " logged off")) or "")
+        end },
+        { "auction", "Auction scan", function(data) return count(data.tiers, "price tier", "price tiers") end },
         { "market", "Auction prices", function(data) return count(data, "quote", "quotes") end },
         { "travel", "Travel", function(data) return count(data, "observation", "observations") end },
     } },
@@ -89,7 +96,20 @@ local function run(command)
     addon.refreshPanel()
 end
 
+local function renderScanControls(control, caption, idleLabel)
+    local scan = addon.auctionScanStatus
+    local phase = scan and scan.phase
+    local busy = phase == "waiting" or phase == "reading"
+    caption:SetText(scan and scan.message or "")
+    caption:SetTextColor(unpack(phase == "complete" and palette.positive or phase == "stopped" and palette.warning or palette.gold))
+    control.caption:SetText(busy and "Scanning..." or idleLabel)
+    if busy then control:Disable() else control:Enable() end
+end
+
 function addon.refreshPanel()
+    if auctionControls and auctionControls:IsVisible() then
+        renderScanControls(auctionScanButton, auctionScanStatus, "Forever Pool: Scan")
+    end
     if not panel or not panel:IsShown() then return end
     local export = ForeverPoolExport or {}
     local name = export.name or UnitName("player") or "Current character"
@@ -100,6 +120,7 @@ function addon.refreshPanel()
     status:SetText(("Auto capture %s  /  Live relay %s"):format(automatic and "on" or "off", relay and "on" or "off"))
     status:SetTextColor(unpack(automatic and palette.positive or palette.muted))
     autoButton.caption:SetText(automatic and "Pause auto capture" or "Resume auto capture")
+    renderScanControls(scanButton, scanStatus, "Scan auction house")
 
     for index, tab in ipairs(tabs) do
         tab.background:SetColorTexture(unpack(index == selected and palette.selected or palette.idle))
@@ -110,6 +131,8 @@ function addon.refreshPanel()
     for index, row in ipairs(rows) do
         local view = entries[index]
         if view then
+            row.presenceRow = view[1] == "presence"
+            row:EnableMouse(row.presenceRow)
             local saved = export[view[1]]
             local shown = saved and saved.data ~= nil and type(saved.observedAtUnix) == "number"
             row.title:SetText(view[2])
@@ -126,7 +149,7 @@ end
 local function buildPanel()
     panel = CreateFrame("Frame", "ForeverPoolPanel", UIParent)
     panel:Hide()
-    panel:SetSize(560, 370)
+    panel:SetSize(560, 400)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:EnableMouse(true)
@@ -184,11 +207,26 @@ local function buildPanel()
         row.summary:SetPoint("LEFT", 126, 0)
         row.timestamp = label(row, "GameFontHighlightSmall", palette.muted)
         row.timestamp:SetPoint("RIGHT", -8, 0)
+        row:SetScript("OnEnter", function(self)
+            local presence = ForeverPoolExport and ForeverPoolExport.presence
+            if not (self.presenceRow and presence and GameTooltip) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Online at last observation")
+            for index = 1, math.min(30, #presence.data.online) do GameTooltip:AddLine(presence.data.online[index], 1, 1, 1) end
+            if #presence.data.online > 30 then GameTooltip:AddLine("See the dashboard for the full list.") end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
         rows[index] = row
     end
 
     status = label(panel, "GameFontHighlightSmall", palette.positive)
     status:SetPoint("TOPLEFT", 16, -282)
+    scanStatus = label(panel, "GameFontHighlightSmall", palette.gold)
+    scanStatus:SetPoint("TOPLEFT", 16, -305)
+    scanStatus:SetPoint("TOPRIGHT", -16, -305)
     local capture = button(panel, "Capture now", 110, function() run("capture") end)
     capture:SetPoint("BOTTOMLEFT", 16, 37)
     autoButton = button(panel, "", 145, function()
@@ -196,6 +234,8 @@ local function buildPanel()
         run(paused and "auto on" or "auto off")
     end)
     autoButton:SetPoint("LEFT", capture, "RIGHT", 8, 0)
+    scanButton = button(panel, "Scan auction house", 138, function() run("scan") end)
+    scanButton:SetPoint("LEFT", autoButton, "RIGHT", 8, 0)
     local note = label(panel, "GameFontHighlightSmall", palette.muted)
     note:SetPoint("BOTTOMLEFT", 16, 14)
     note:SetText("Local observations. Guild sharing is managed by the companion.")
@@ -207,3 +247,33 @@ function addon.togglePanel()
     if not panel then buildPanel() end
     if panel:IsShown() then panel:Hide() else panel:Show() end
 end
+
+local function attachAuctionControls()
+    local parent = AuctionHouseFrame
+    if not (parent and parent:IsShown()) then parent = AuctionFrame end
+    if not (parent and parent:IsShown()) then return end
+    if not auctionControls then
+        auctionControls = CreateFrame("Frame", nil, parent)
+        auctionControls:SetSize(520, 27)
+        auctionControls:SetClampedToScreen(true)
+        auctionScanButton = button(auctionControls, "Forever Pool: Scan", 142, function() run("scan") end)
+        auctionScanButton:SetPoint("LEFT")
+        auctionScanStatus = label(auctionControls, "GameFontHighlightSmall", palette.gold)
+        auctionScanStatus:SetPoint("LEFT", auctionScanButton, "RIGHT", 8, 0)
+        auctionScanStatus:SetPoint("RIGHT", -4, 0)
+        auctionControls:SetScript("OnShow", addon.refreshPanel)
+    elseif auctionControls:GetParent() ~= parent then
+        auctionControls:SetParent(parent)
+    end
+    auctionControls:ClearAllPoints()
+    auctionControls:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 12, 4)
+    addon.refreshPanel()
+end
+
+local auctionEvents = CreateFrame("Frame")
+auctionEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+auctionEvents:SetScript("OnEvent", function()
+    -- The auction UI is loaded on demand and may finish showing after the event.
+    if C_Timer and C_Timer.After then C_Timer.After(0, attachAuctionControls)
+    else attachAuctionControls() end
+end)

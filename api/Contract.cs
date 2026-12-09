@@ -12,6 +12,9 @@ record CharacterState
     public HashSet<string> Decided { get; init; } = new();
     public HashSet<string> Shared { get; init; } = new();
     public Dictionary<string, Observation> Sections { get; init; } = new();
+    public List<MarketQuote> MarketHistory { get; set; } = new();
+    public List<Observation> AuctionHistory { get; set; } = new();
+    public DateTimeOffset? AuctionRevokedAt { get; set; }
 }
 
 static class Contract
@@ -30,6 +33,8 @@ static class Contract
         if (ReportCategories.Progress.Contains(category)) return ReportContract.Valid(category, data);
         if (category == "gold") return Integer(data, 0);
         if (category == "market") return MarketContract.Valid(data, section.ObservedAt);
+        if (category == "auction") return AuctionContract.Valid(data, section.ObservedAt);
+        if (category == "presence") return PresenceContract.Valid(data, section.ObservedAt);
         if (!Categories.Contains(category) ||
             data.ValueKind != JsonValueKind.Array) return false;
         if (category == "recipes") return data.EnumerateArray().All(Recipe);

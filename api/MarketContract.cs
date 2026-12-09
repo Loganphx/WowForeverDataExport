@@ -34,6 +34,23 @@ static class MarketContract
             ? DateTimeOffset.FromUnixTimeSeconds(stamp.GetInt64()) : null,
         observation.ObservedAt, observation.SyncedAt);
 
+    public static IEnumerable<MarketQuote> Quotes(Observation observation) =>
+        observation.Data.EnumerateArray().Select(row => Quote(row, observation));
+
+    // Timestamped listings can be repeated by uploads and by different reporters.
+    // Cached values only have export precision. Keep a daily sample per distinct value.
+    public static object HistoryKey(MarketQuote quote) => (quote.ItemId, quote.Market, quote.Source,
+        quote.Kind, quote.Copper, quote.PriceObservedAt ?? new DateTimeOffset(quote.ExportedAt.UtcDateTime.Date, TimeSpan.Zero));
+
+    public static void RecordHistory(CharacterState state, Observation observation)
+    {
+        var prior = state.Sections.TryGetValue("market", out var previous) ? Quotes(previous) : [];
+        state.MarketHistory = state.MarketHistory.Concat(prior).Concat(Quotes(observation))
+            .DistinctBy(HistoryKey)
+            .OrderByDescending(quote => quote.PriceObservedAt ?? quote.ExportedAt)
+            .Take(12_000).ToList();
+    }
+
     static bool Positive(JsonElement row, string key) => row.TryGetProperty(key, out var value) &&
         value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) && number > 0;
 }

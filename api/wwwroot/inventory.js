@@ -1,6 +1,5 @@
 const characterSelect = document.querySelector('#inventory-character');
 const inventoryStatus = document.querySelector('#inventory-status');
-const panels = document.querySelector('#inventory-panels');
 const tooltip = document.querySelector('#item-tooltip');
 let activeTooltip;
 let inventoryRequest;
@@ -29,7 +28,7 @@ window.addEventListener('resize', positionItemTooltip);
 window.addEventListener('scroll', positionItemTooltip, { passive: true });
 if (local) loadCharacters();
 if (local) window.setInterval(() => {
-    if (document.hidden || activeTooltip || document.querySelector('#character-report :focus, #inventory-panels :focus'))
+    if (document.hidden || activeTooltip || document.querySelector('#character-report :focus, #gear-upgrades :focus'))
         return;
     if (characterSelect.value) loadInventory(true);
     else if (characterSelect.options.length <= 1) loadCharacters();
@@ -38,7 +37,9 @@ if (local) window.setInterval(() => {
 function clearInventory(message) {
     inventoryRevision = undefined;
     closeItemTooltip();
-    panels.replaceChildren();
+    if (typeof cancelGearComparison === 'function') cancelGearComparison();
+    document.querySelector('#gear-upgrades').hidden = true;
+    document.querySelector('#gear-result').replaceChildren();
     document.querySelector("#character-report").replaceChildren();
     inventoryStatus.textContent = message;
 }
@@ -72,10 +73,10 @@ async function loadInventory(background = false) {
     inventoryRequest?.abort();
     inventoryRequest = new AbortController();
     const { signal } = inventoryRequest;
-    if (!background) clearInventory(characterSelect.value ? 'Loading inventory…' : '');
+    if (!background) clearInventory(characterSelect.value ? 'Loading progression…' : '');
     if (!characterSelect.value) return;
     try {
-        const inventory = await requestGuild('/inventory/' + encodeURIComponent(characterSelect.value), signal);
+        const inventory = await requestGuild('/inventory/' + encodeURIComponent(characterSelect.value) + '?progression=true', signal);
         const revision = JSON.stringify(inventory.sections.map(section =>
             [section.category, section.status, section.observedAt, section.syncedAt]));
         if (!signal.aborted && inventoryRevision !== revision) {
@@ -97,12 +98,8 @@ function textElement(tag, text, className) {
 function renderInventory(inventory) {
     inventoryStatus.textContent = '';
     const sections = new Map(inventory.sections.map(section => [section.category, section]));
-    panels.replaceChildren(
-        sectionPanel(sections.get('bank'), 'Bank'),
-        sectionPanel(sections.get('bags'), 'Bags'),
-        sectionPanel(sections.get('gold'), 'Gold')
-    );
     renderCharacterReport(sections);
+    if (typeof setGearBaseline === 'function') setGearBaseline(sections);
 }
 
 function sectionPanel(section, heading) {
