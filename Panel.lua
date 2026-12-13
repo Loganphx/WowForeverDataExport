@@ -100,10 +100,13 @@ local function renderScanControls(control, caption, idleLabel)
     local scan = addon.auctionScanStatus
     local phase = scan and scan.phase
     local busy = phase == "waiting" or phase == "reading"
+    local textControl = control.caption or control
     caption:SetText(scan and scan.message or "")
     caption:SetTextColor(unpack(phase == "complete" and palette.positive or phase == "stopped" and palette.warning or palette.gold))
-    control.caption:SetText(busy and "Scanning..." or idleLabel)
-    if busy then control:Disable() else control:Enable() end
+    textControl:SetText(busy and "Scanning..." or idleLabel)
+    if control.nativeScanTab then
+        control:EnableMouse(not busy)
+    elseif busy then control:Disable() else control:Enable() end
 end
 
 function addon.refreshPanel()
@@ -254,19 +257,70 @@ local function attachAuctionControls()
     if not (parent and parent:IsShown()) then return end
     if not auctionControls then
         auctionControls = CreateFrame("Frame", nil, parent)
-        auctionControls:SetSize(520, 27)
+        auctionControls:SetSize(142, 27)
         auctionControls:SetClampedToScreen(true)
-        auctionScanButton = button(auctionControls, "Forever Pool: Scan", 142, function() run("scan") end)
+        local ok, tab = pcall(CreateFrame, "Button", nil, auctionControls, "PanelTabButtonTemplate")
+        if ok and tab then
+            auctionScanButton = tab
+            tab.nativeScanTab = true
+            if PanelTemplates_DeselectTab then PanelTemplates_DeselectTab(tab) end
+            auctionScanButton:SetSize(142, 27)
+            auctionScanButton:SetScript("OnClick", function() run("scan") end)
+        else
+            auctionScanButton = button(auctionControls, "Forever Pool: Scan", 142, function() run("scan") end)
+        end
         auctionScanButton:SetPoint("LEFT")
         auctionScanStatus = label(auctionControls, "GameFontHighlightSmall", palette.gold)
-        auctionScanStatus:SetPoint("LEFT", auctionScanButton, "RIGHT", 8, 0)
-        auctionScanStatus:SetPoint("RIGHT", -4, 0)
+        auctionScanStatus:SetPoint("TOPRIGHT", auctionControls, "BOTTOMRIGHT", 0, -3)
         auctionControls:SetScript("OnShow", addon.refreshPanel)
     elseif auctionControls:GetParent() ~= parent then
         auctionControls:SetParent(parent)
     end
+
+    local bottom = parent:GetBottom()
+    local lastTab, rightmost, tabs = nil, nil, {}
+    local function consider(tab)
+        if not tab or tabs[tab] or not tab:IsVisible() then return false end
+        local top, right = tab:GetTop(), tab:GetRight()
+        if not (top and right and top >= bottom - 12 and top <= bottom + 12) then return false end
+        tabs[tab] = true
+        if not rightmost or right > rightmost then lastTab, rightmost = tab, right end
+        return true
+    end
+    local function findTabs(frame, depth)
+        for _, child in ipairs({ frame:GetChildren() }) do
+            if child ~= auctionControls and child:IsShown() and not tabs[child] then
+                if child:IsObjectType("Button") then
+                    for index = 1, child:GetNumPoints() do
+                        local point, relative, edge = child:GetPoint(index)
+                        if tabs[relative] and (point == "LEFT" or point == "TOPLEFT") and
+                            (edge == "RIGHT" or edge == "TOPRIGHT") and consider(child) then break end
+                    end
+                elseif depth > 0 then
+                    findTabs(child, depth - 1)
+                end
+            end
+        end
+    end
+    if bottom then
+        for _, tab in ipairs(parent.Tabs or {}) do consider(tab) end
+        local parentName = parent:GetName()
+        if parentName then
+            for index = 1, parent.numTabs or 3 do consider(_G[parentName .. "Tab" .. index]) end
+        end
+        local tabLibrary = LibStub and LibStub:GetLibrary("LibAHTab-1-0", true)
+        if parent == AuctionHouseFrame and tabLibrary and tabLibrary.GetButton and tabLibrary.DoesIDExist
+            and tabLibrary:DoesIDExist("TSM_AH_TAB") then
+            consider(tabLibrary:GetButton("TSM_AH_TAB"))
+        end
+        findTabs(parent, 2)
+    end
     auctionControls:ClearAllPoints()
-    auctionControls:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", 12, 4)
+    if lastTab and parent:GetRight() and rightmost + 146 <= parent:GetRight() then
+        auctionControls:SetPoint("TOPLEFT", lastTab, "TOPRIGHT", 4, 0)
+    else
+        auctionControls:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 12, lastTab and -32 or -2)
+    end
     addon.refreshPanel()
 end
 
@@ -274,6 +328,8 @@ local auctionEvents = CreateFrame("Frame")
 auctionEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
 auctionEvents:SetScript("OnEvent", function()
     -- The auction UI is loaded on demand and may finish showing after the event.
-    if C_Timer and C_Timer.After then C_Timer.After(0, attachAuctionControls)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, attachAuctionControls)
+        C_Timer.After(0.25, attachAuctionControls)
     else attachAuctionControls() end
 end)
