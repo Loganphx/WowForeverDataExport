@@ -27,6 +27,13 @@ builder.Services.AddHttpClient("item-catalog", client =>
     client.Timeout = TimeSpan.FromSeconds(4);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton<MarketItemCatalog>();
+builder.Services.AddHttpClient("armory", client =>
+{
+    client.BaseAddress = new Uri("https://worldofwarcraft.blizzard.com/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+    client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddSingleton<ArmoryMedia>();
 
 var localAuto = builder.Configuration.GetValue<bool>("LocalAuto");
 var localGuild = builder.Configuration["LocalGuild"] ?? "Stood In Fire";
@@ -131,7 +138,7 @@ if (!localAuto && selfReporting && !string.IsNullOrWhiteSpace(enrollmentGuild))
 static bool ValidIdentityLabel(string? value, int maximum) => value is { Length: > 0 } && value.Length <= maximum &&
     !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
 
-var publicRoutes = new HashSet<string>(new[] { "/presence", "/inventory/characters", "/inventory/{id}",
+var publicRoutes = new HashSet<string>(new[] { "/presence", "/inventory/characters", "/inventory/{id}", "/inventory/{id}/appearance",
     "/market/history", "/market/scans", "/market/prices", "/gear/candidates", "/crafting/estimate", "/crafters" }
     .Select(path => "/api/guilds/{guild}" + path), StringComparer.Ordinal);
 var api = app.MapGroup("/api/guilds/{guild}");
@@ -356,6 +363,13 @@ api.MapGet("/presence", async (string guild) =>
 
 api.MapGet("/inventory/characters", async (string guild) =>
     Results.Ok((await AllCharacters(guild)).Select(c => new { c.Id, c.Name, c.Realm, reportedBy = c.Owner })));
+
+api.MapGet("/inventory/{id}/appearance", async (string guild, string id, ArmoryMedia media, CancellationToken cancellationToken) =>
+{
+    var character = (await AllCharacters(guild)).SingleOrDefault(c => c.Id == id);
+    if (character is null) return Results.NotFound();
+    return Results.Ok(await media.Find(character.Name, cancellationToken) ?? new ArmoryAppearance("", null));
+});
 
 api.MapGet("/inventory/{id}", async (HttpContext http, string guild, string id, bool? progression) =>
 {

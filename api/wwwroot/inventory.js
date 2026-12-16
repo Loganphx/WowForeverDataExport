@@ -37,6 +37,7 @@ window.setInterval(() => {
 
 function clearInventory(message) {
     inventoryRevision = undefined;
+    clearArmoryAppearance();
     closeItemTooltip();
     if (typeof cancelGearComparison === 'function') cancelGearComparison();
     document.querySelector('#gear-upgrades').hidden = true;
@@ -100,6 +101,7 @@ function renderInventory(inventory) {
     inventoryStatus.textContent = '';
     const sections = new Map(inventory.sections.map(section => [section.category, section]));
     renderCharacterReport(sections);
+    showArmoryAppearance(inventory.name);
     if (typeof setGearBaseline === 'function') setGearBaseline(sections);
 }
 

@@ -1,12 +1,19 @@
 const reportSections = [
     ['xp', 'Experience', renderExperience],
     ['professions', 'Professions', renderProfessions],
-    ['equipment', 'Equipped gear', renderGear],
     ['quests', 'Active quests', renderQuests],
     ['recipes', 'Learned recipes', renderRecipes]
 ];
 
 function renderCharacterReport(sections) {
+    const equipment = document.querySelector('#equipment-report');
+    const heading = textElement('h3', 'Equipped gear');
+    heading.id = 'equipment-title';
+    equipment.replaceChildren(heading);
+    const gear = sections.get('equipment');
+    if (gear) renderCharacterSection(equipment, gear, renderGear);
+    else equipment.append(textElement('p', 'View your own equipped gear with your upload token.', 'inventory-empty'));
+
     const report = document.querySelector('#character-report');
     report.replaceChildren();
     for (const [category, title, render] of reportSections) {
@@ -14,16 +21,72 @@ function renderCharacterReport(sections) {
         if (!section) continue;
         const card = textElement('section', '', 'inventory-panel report-card report-' + category);
         card.append(textElement('h3', title));
-        if (section.status === 'known') {
-            card.append(textElement('p', 'Observed ' + observed(section.observedAt) +
-                ' \u00b7 Synced ' + new Date(section.syncedAt).toLocaleString(), 'inventory-time'));
-            if (section.data.partial)
-                card.append(textElement('p', 'Partial snapshot. Some entries were unavailable at capture.', 'report-note'));
-            render(card, section.data);
-        } else {
-            card.append(textElement('p', section.status === 'unknown' ? 'No observation yet' : 'Not shared', 'inventory-empty'));
-        }
+        renderCharacterSection(card, section, render);
         report.append(card);
+    }
+}
+
+function renderCharacterSection(card, section, render) {
+    if (section.status !== 'known') {
+        card.append(textElement('p', section.status === 'unknown' ? 'No observation yet' : 'Not shared', 'inventory-empty'));
+        return;
+    }
+    card.append(textElement('p', 'Observed ' + observed(section.observedAt) +
+        ' \u00b7 Synced ' + new Date(section.syncedAt).toLocaleString(), 'inventory-time'));
+    if (section.data.partial)
+        card.append(textElement('p', 'Partial snapshot. Some entries were unavailable at capture.', 'report-note'));
+    render(card, section.data);
+}
+
+const characterEquipment = document.querySelector('#character-equipment');
+let armoryImage = document.querySelector('#armory-render');
+const armoryLink = document.querySelector('#armory-link');
+const armoryStatus = document.querySelector('#armory-status');
+let armoryRequest;
+
+function clearArmoryAppearance() {
+    armoryRequest?.abort();
+    armoryRequest = undefined;
+    characterEquipment.hidden = true;
+    armoryImage.hidden = armoryLink.hidden = true;
+    armoryImage.removeAttribute('src');
+    armoryLink.removeAttribute('href');
+}
+
+async function showArmoryAppearance(name) {
+    if (armoryRequest) return;
+    armoryRequest = new AbortController();
+    const { signal } = armoryRequest;
+    characterEquipment.hidden = false;
+    armoryStatus.textContent = 'Loading Armory render…';
+    armoryStatus.hidden = false;
+    const unavailable = 'No current render available from Blizzard Armory.';
+    try {
+        const appearance = await requestGuild('/inventory/' + encodeURIComponent(characterSelect.value) + '/appearance', signal);
+        if (signal.aborted) return;
+        if (appearance.profile) {
+            armoryLink.href = appearance.profile;
+            armoryLink.hidden = false;
+        }
+        if (!appearance.image) {
+            armoryStatus.textContent = unavailable;
+            return;
+        }
+        const image = armoryImage.cloneNode();
+        armoryImage.replaceWith(image);
+        armoryImage = image;
+        image.alt = name + ' in Blizzard Armory';
+        image.onload = () => {
+            if (signal.aborted) return;
+            image.hidden = false;
+            armoryStatus.hidden = true;
+        };
+        image.onerror = () => {
+            if (!signal.aborted) armoryStatus.textContent = unavailable;
+        };
+        image.src = appearance.image;
+    } catch {
+        if (!signal.aborted) armoryStatus.textContent = unavailable;
     }
 }
 

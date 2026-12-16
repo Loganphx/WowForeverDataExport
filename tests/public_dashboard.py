@@ -50,5 +50,7 @@ assert "bags" in call(guild + character + "/sharing", token=first["token"])["sha
 for token in (None, second["token"]):
     view = call(guild + "/inventory/" + quote(created["id"], safe=""), token=token)
     assert {section["category"] for section in view["sections"]} == {"xp", "professions", "recipes", "quests"}
+call(guild + "/inventory/missing/appearance", status=404)
+call("/api/guilds/other/inventory/missing/appearance", status=401)
 call(guild + "/materials?itemId=3858", token=second["token"], status=403)
 print("PASS public dashboard, ungated token issuance, named tokens and independent upload ownership")

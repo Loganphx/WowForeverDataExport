@@ -71,3 +71,50 @@ test('changing views and returning through history preserves navigation state', 
     assert.ok(prevented);
     assert.deepEqual(page.visible(), ['auction-scans']);
 });
+
+test('an Armory selection ignores old lookups and image events', async () => {
+    const elements = new Map();
+    function element(id) {
+        return {
+            hidden: true,
+            removeAttribute(name) { delete this[name]; },
+            cloneNode() { return { ...this }; },
+            replaceWith(next) { elements.set(id, next); }
+        };
+    }
+    for (const id of ['#character-equipment', '#armory-render', '#armory-link', '#armory-status'])
+        elements.set(id, element(id));
+    const requests = [];
+    const context = vm.createContext({
+        AbortController,
+        document: { querySelector: id => elements.get(id) },
+        characterSelect: { value: 'first' },
+        requestGuild(path, signal) {
+            return new Promise(resolve => requests.push({ path, signal, resolve }));
+        }
+    });
+    vm.runInContext(fs.readFileSync(path.join(assets, 'character-report.js'), 'utf8'), context);
+    const first = vm.runInContext('showArmoryAppearance("First Character")', context);
+    const second = vm.runInContext(`
+        clearArmoryAppearance();
+        characterSelect.value = "second";
+        showArmoryAppearance("Second Character");
+    `, context);
+    assert.equal(requests[0].signal.aborted, true);
+    assert.equal(requests[1].path, '/inventory/second/appearance');
+    requests[1].resolve({ profile: 'https://example.test/second', image: 'https://example.test/second.png' });
+    await second;
+    requests[0].resolve({ profile: 'https://example.test/first', image: 'https://example.test/first.png' });
+    await first;
+    const secondImage = elements.get('#armory-render');
+    assert.equal(secondImage.src, 'https://example.test/second.png');
+    assert.equal(secondImage.alt, 'Second Character in Blizzard Armory');
+    secondImage.onload();
+    assert.equal(secondImage.hidden, false);
+    assert.equal(elements.get('#armory-status').hidden, true);
+    vm.runInContext('clearArmoryAppearance()', context);
+    secondImage.onload();
+    assert.equal(secondImage.hidden, true);
+    assert.equal(secondImage.src, undefined);
+    assert.equal(elements.get('#armory-link').href, undefined);
+});
