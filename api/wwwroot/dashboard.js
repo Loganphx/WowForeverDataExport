@@ -24,7 +24,7 @@ function openDashboardView(id) {
     showDashboardView(id, true);
 }
 
-for (const link of document.querySelectorAll('.site-header a')) {
+for (const link of document.querySelectorAll('.site-header a[href^="#"]')) {
     link.addEventListener('click', event => {
         if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();

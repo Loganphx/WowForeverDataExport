@@ -7,6 +7,7 @@ const test = require('node:test');
 const assets = path.join(__dirname, '../api/wwwroot');
 const markup = fs.readFileSync(path.join(assets, 'index.html'), 'utf8');
 const script = fs.readFileSync(path.join(assets, 'dashboard.js'), 'utf8');
+const header = markup.match(/<header class="site-header">([\s\S]+?)<\/header>/)[1];
 
 function dashboard(hash = '') {
     const location = { hash };
@@ -16,16 +17,23 @@ function dashboard(hash = '') {
             id, hidden: Boolean(hidden), getAttribute: () => title, scrollIntoView() {}
         }));
     const navigation = markup.match(/<nav aria-label="Dashboard">([\s\S]+?)<\/nav>/)[1];
-    const links = Array.from(navigation.matchAll(/href="(#[^"]+)"/g), ([, hash]) => ({
-        hash,
+    const navigationStart = header.indexOf(navigation);
+    const anchors = Array.from(header.matchAll(/<a[^>]+href="([^"]+)"/g), match => ({
+        href: match[1], hash: match[1].startsWith('#') ? match[1] : '',
+        inNavigation: match.index >= navigationStart && match.index < navigationStart + navigation.length,
         addEventListener(_, handler) { this.click = handler; },
         setAttribute(name, value) { this[name] = value; },
         removeAttribute(name) { delete this[name]; }
     }));
+    const links = anchors.filter(anchor => anchor.inNavigation);
     let focused;
     const document = {
         querySelectorAll(selector) {
-            return selector === '[data-dashboard-view]' ? sections : links;
+            if (selector === '[data-dashboard-view]') return sections;
+            if (selector === '.site-header nav a') return links;
+            if (selector === '.site-header a[href^="#"]') return anchors.filter(anchor => anchor.hash);
+            if (selector === '.site-header a') return anchors;
+            throw new Error('Unexpected selector ' + selector);
         },
         getElementById(title) { return { focus() { focused = title; } }; }
     };
@@ -36,13 +44,20 @@ function dashboard(hash = '') {
     });
     vm.runInContext(script, context);
     return {
-        links, location,
+        links, anchors, location,
         visible: () => sections.filter(section => !section.hidden).map(section => section.id),
         changeHash(hash) { location.hash = hash; events.hashchange(); },
         open: id => vm.runInContext(`openDashboardView(${JSON.stringify(id)})`, context),
         focused: () => focused
     };
 }
+
+test('the header download goes straight to the latest Windows installer', () => {
+    const download = dashboard().anchors.find(anchor => anchor.href.includes('/releases/latest/download/'));
+    assert.ok(download);
+    assert.match(download.href, /ForeverPool-Companion-Setup\.exe$/);
+    assert.equal(download.click, undefined);
+});
 
 test('the root opens Characters and existing links open only their corresponding views', () => {
     const page = dashboard();
