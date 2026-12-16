@@ -20,6 +20,13 @@ static class ReportData
         realm = Text(data, "realm"),
         online = Table(data.GetValueOrDefault("online")).Values.Select(value => value as string ??
             throw new FormatException("Invalid guild character name.")).ToArray(),
+        members = data.TryGetValue("members", out var members) ? Entries(members, row => new
+        {
+            name = Text(row, "name"),
+            level = row.GetValueOrDefault("level") as long?,
+            @class = row.GetValueOrDefault("class") as string,
+            online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
+        }) : null,
         changes = Entries(data.GetValueOrDefault("changes"), row => new
         {
             name = Text(row, "name"),

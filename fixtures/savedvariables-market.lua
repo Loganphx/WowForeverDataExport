@@ -5,6 +5,10 @@ ForeverPoolExport = {
     ["realm"] = "US PvP",
     ["presence"] = { ["observedAtUnix"] = 1735819200, ["data"] = {
         ["guild"] = "Stood In Fire", ["realm"] = "US PvP", ["online"] = { "Friend-Realm" },
+        ["members"] = {
+            { ["name"] = "Friend-Realm", ["level"] = 60, ["class"] = "Paladin", ["online"] = true },
+            { ["name"] = "Other-Realm", ["level"] = 31, ["class"] = "Hunter", ["online"] = false },
+        },
         ["changes"] = { { ["name"] = "Friend-Realm", ["at"] = 1735819190, ["online"] = true } }
     }},
     ["auction"] = { ["observedAtUnix"] = 1735819200, ["data"] = {

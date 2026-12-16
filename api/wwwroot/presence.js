@@ -48,6 +48,24 @@ function renderRealmPresence(realm) {
         li.append(rowHeading(change.name + (change.online ? ' logged on' : ' logged off'),
             new Date(change.at * 1000).toLocaleString()));
     });
-    panel.append(online, changes);
+    if (!realm.members || realm.rosterObservedAt !== realm.observedAt) panel.append(online);
+    if (realm.members) {
+        const roster = document.createElement('details');
+        roster.open = true;
+        const count = realm.members.filter(member => member.online).length;
+        roster.append(textElement('summary', `${realm.members.length} guild members · ${count} online at roster check`),
+            textElement('p', 'Roster observed ' + observed(realm.rosterObservedAt), 'inventory-time'));
+        const sorted = [...realm.members].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+        const table = tableOf(['Character', 'Level', 'Class', 'Status'], sorted.map(member =>
+            [member.name, member.level ?? 'Unknown', member.class ?? 'Unknown', member.online ? 'Online' : 'Offline']));
+        table.classList.add('guild-roster-table');
+        table.tabIndex = 0;
+        table.setAttribute('aria-label', 'Guild roster');
+        roster.append(table);
+        panel.append(roster);
+    } else {
+        panel.append(textElement('p', 'The full roster will appear after an updated addon shares it.', 'report-note'));
+    }
+    panel.append(changes);
     return panel;
 }

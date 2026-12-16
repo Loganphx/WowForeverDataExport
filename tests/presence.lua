@@ -1,6 +1,7 @@
 local addon, export, now = {}, {}, 1735819200
 local update, requested = nil, 0
-local roster = { { "Observer-Realm", true }, { "Friend-Realm", true }, { "Other-Realm", false } }
+local roster = { { "Observer-Realm", true, 60, "Paladin" }, { "Friend-Realm", true, 57, "Mage" },
+    { "Other-Realm", false, 31, "Hunter" } }
 function CreateFrame() return { RegisterEvent = function() end, SetScript = function(_, _, callback) update = callback end } end
 function IsInGuild() return true end
 function GetGuildInfo() return "Stood In Fire" end
@@ -10,7 +11,7 @@ function GetServerTime() return now end
 function GetNumGuildMembers() return 3 end
 function GetGuildRosterInfo(index)
     local row = roster[index]
-    if row then return row[1], nil, nil, nil, nil, nil, nil, nil, row[2] end
+    if row then return row[1], nil, nil, row[3], row[4], nil, nil, nil, row[2] end
 end
 C_GuildInfo = { GuildRoster = function() requested = requested + 1 end }
 function addon.guildPresenceExport() return export end
@@ -21,6 +22,8 @@ update(nil, "PLAYER_LOGIN")
 assert(requested == 1)
 update(nil, "GUILD_ROSTER_UPDATE")
 assert(#export.presence.data.online == 2 and #export.presence.data.changes == 0)
+local offline = export.presence.data.members[3]
+assert(offline.name == "Other-Realm" and offline.level == 31 and offline.class == "Hunter" and offline.online == false)
 now = now + 10
 roster[2][2], roster[3][2] = false, true
 update(nil, "GUILD_ROSTER_UPDATE")
@@ -36,6 +39,7 @@ assert(export.presence == prior)
 roster[2] = { "New-Realm", true }
 update(nil, "GUILD_ROSTER_UPDATE")
 assert(#export.presence.data.changes == 2)
+assert(export.presence.data.members[2].level == nil and export.presence.data.members[2].class == nil)
 update(nil, "PLAYER_LOGOUT")
 roster[1][2] = true
 update(nil, "GUILD_ROSTER_UPDATE")

@@ -31,14 +31,19 @@ local function observeRoster()
     if guildKey ~= key then previous, guildKey = nil, key end
     local count = GetNumGuildMembers()
     if not public(count, "number") or count < 1 or count > 1500 then previous = nil; return end
-    local roster, online = {}, {}
+    local roster, online, members = {}, {}, {}
     for index = 1, count do
-        local name, _, _, _, _, _, _, _, present = GetGuildRosterInfo(index)
+        local name, _, _, level, class, _, _, _, present = GetGuildRosterInfo(index)
         if not public(name, "string") or name == "" or #name > 120 or not public(present, "boolean") or roster[name] ~= nil then
             previous = nil
             return
         end
         roster[name] = present
+        members[#members + 1] = {
+            name = name, online = present,
+            level = public(level, "number") and level > 0 and level % 1 == 0 and level or nil,
+            class = public(class, "string") and class ~= "" and class or nil
+        }
         if present then online[#online + 1] = name end
     end
     table.sort(online)
@@ -61,7 +66,9 @@ local function observeRoster()
     end
     while #changes > LIMIT do table.remove(changes, 1) end
     previous = roster
-    export.presence = { observedAtUnix = now, data = { guild = guild, realm = realm, online = online, changes = changes } }
+    export.presence = { observedAtUnix = now, data = {
+        guild = guild, realm = realm, online = online, changes = changes, members = members
+    } }
     addon.refreshPanel()
 end
 

@@ -83,6 +83,7 @@ with tempfile.TemporaryDirectory() as folder:
     presence_preview = subprocess.check_output(engine + ["guild-preview", folder, guild, args.url, "presence"], env=env)
     presence_fixture = json.loads(presence_preview)["sections"]["presence"]["data"]
     assert presence_fixture["online"] == ["Friend-Realm"] and presence_fixture["changes"][0]["online"] is True
+    assert presence_fixture["members"][1] == {"name": "Other-Realm", "level": 31, "class": "Hunter", "online": False}
     worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market", "auction"], env=env)
     try:
         for _ in range(40):
@@ -206,6 +207,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert call(bob_route, bob, presence_upload)["accepted"] == ["presence"]
     result = call("/presence")[0]
     assert result["online"] == ["Friend-Realm"] and result["changes"] == activity["changes"]
+    assert result["members"] is None
+    presence_upload["sections"]["presence"]["observedAt"] = (observed + timedelta(seconds=1)).isoformat()
+    activity["members"] = presence_fixture["members"]
+    activity["members"][1]["online"] = True
+    call(bob_route, bob, presence_upload, expected=400)
+    activity["members"][1]["online"] = False
+    assert call(bob_route, bob, presence_upload)["accepted"] == ["presence"]
+    result = call("/presence")[0]
+    assert result["members"] == activity["members"] and result["rosterObservedAt"] == result["observedAt"]
     sharing = "/characters/" + bob_report["id"] + "/sharing/presence"
     call(sharing, bob, {"enabled": False, "generation": bob_report["generation"]})
     assert call("/presence") == []

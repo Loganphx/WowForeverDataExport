@@ -68,7 +68,7 @@ The Windows .NET companion polls immediately, then once per minute. Each invocat
 
 ### Windows desktop app
 
-Double-click **Forever Pool Companion.exe** in [companion/desktop/bin/guild-presence](companion/desktop/bin/guild-presence). Keep the executable and its bundled files together. Use **Auto sync all** for local use without API or token setup.
+Double-click **Forever Pool Companion.exe** in [companion/desktop/bin/full-guild-roster](companion/desktop/bin/full-guild-roster). Keep the executable and its bundled files together. Use **Auto sync all** for local use without API or token setup.
 
 1. Use the suggested WoW folder or browse to **World of Warcraft** or **_forever_**.
 2. Select the categories to include once, then click **Auto sync all**. The app finds all Forever Pool SavedVariables exports and imports existing and new characters on its minute poll. Use **Open local dashboard** to view the data.
@@ -186,6 +186,8 @@ The dashboard opens on **Gear and progression**. Select one of your characters w
 Use **Auction price history** to look up an item by name or ID, or click **History** next to a quote. The chart keeps markets, sources and quote types separate. It shows only reported samples, including the current snapshot already on the API. Repeated Mastercraft observations collapse to one point. Distinct cached TSM values are sampled once per UTC export day, with the underlying price age labeled unknown. The API keeps up to 12,000 historical samples per reporting character and returns up to 2,000 per search. Revoking market sharing removes that character's contributed samples. Earlier overwritten snapshots cannot be recovered.
 
 ### Guild presence
+
+The **Presence** export also includes the full observed guild roster, including offline characters. The dashboard shows each character's name, level, class, and status at the roster check. Unavailable level or class values are shown as unknown. Existing presence-only snapshots still show online names and activity until an updated addon shares a full roster.
 
 The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. The **Presence** companion option shares the online names and recent observed logons and logoffs with the private dashboard for that guild. The dashboard shows the last observed and synced times, and lists observed changes from the past 24 hours. It treats the first roster as a baseline and does not infer logoffs from incomplete rosters or gaps in observation. WoW writes this report through SavedVariables on reload or normal logout, so the dashboard can lag behind the in-game report.
 

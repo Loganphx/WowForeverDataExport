@@ -277,14 +277,18 @@ api.MapGet("/presence", async (string guild) =>
     var cutoff = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds();
     return Results.Ok(reports.GroupBy(report => report.Data.Realm, StringComparer.OrdinalIgnoreCase).Select(group =>
     {
-        var current = group.OrderByDescending(report => report.Observation.ObservedAt)
-            .ThenByDescending(report => report.Observation.SyncedAt).First();
+        var ordered = group.OrderByDescending(report => report.Observation.ObservedAt)
+            .ThenByDescending(report => report.Observation.SyncedAt).ToArray();
+        var current = ordered[0];
+        var roster = ordered.FirstOrDefault(report => report.Data.Members is not null);
         return new
         {
             current.Data.Realm,
             current.Observation.ObservedAt,
             current.Observation.SyncedAt,
             current.Data.Online,
+            members = roster.Data?.Members,
+            rosterObservedAt = roster.Observation?.ObservedAt,
             changes = PresenceContract.Merge(group.SelectMany(report => report.Data.Changes).Where(change => change.At >= cutoff))
                 .OrderByDescending(change => change.At).Take(200)
         };
