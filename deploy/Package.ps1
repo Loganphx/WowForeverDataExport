@@ -8,8 +8,17 @@ $addon = Join-Path $member 'AddOns/ForeverPool'
 $memberApp = Join-Path $member 'Companion'
 New-Item -ItemType Directory -Force $addon,$memberApp,(Join-Path $hostSource 'api'),(Join-Path $hostSource 'shared'),(Join-Path $hostSource 'deploy'),$output | Out-Null
 
-foreach ($name in @('ForeverPool.toc','Capture.lua','CharacterReport.lua','Travel.lua','MarketReport.lua','ScreenProbe.lua','LiveExport.lua','Panel.lua')) {
-    Copy-Item -LiteralPath (Join-Path $root $name) -Destination $addon
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    $addonFiles = python -B -c 'from curseforge_release import manifest; print(*manifest()[2], sep=chr(10))'
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
+foreach ($name in $addonFiles) {
+    $target = Join-Path $addon $name
+    New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root $name) -Destination $target
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GUILD-QUICKSTART.txt') -Destination (Join-Path $member 'START HERE.txt')
 & (Join-Path $root 'companion/desktop/Build.ps1') -OutputPath $memberApp -GuildOnly

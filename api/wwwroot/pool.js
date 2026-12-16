@@ -112,7 +112,7 @@ function requestGuild(path, signal) {
     const guild = connection.elements.guild.value.trim();
     const token = connection.elements.token.value;
     return fetch('/api/guilds/' + encodeURIComponent(guild) + path, {
-        headers: local ? {} : { Authorization: 'Bearer ' + token }, signal
+        headers: local || !token ? {} : { Authorization: 'Bearer ' + token }, signal
     }).then(response => {
         if (!response.ok) throw new Error('Request failed (HTTP ' + response.status + ').');
         return response.json();

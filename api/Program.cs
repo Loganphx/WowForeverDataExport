@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,6 +12,15 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.UnmappedMemberHandling = Contract.Json.UnmappedMemberHandling);
 
 var selfReporting = builder.Configuration.GetValue<bool>("SelfReporting");
+var publicGuild = builder.Configuration["PublicDashboardGuild"];
+var enrollmentGuild = builder.Configuration["TokenRequestsGuild"];
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("upload-token-requests", context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ =>
+            new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+});
 builder.Services.AddHttpClient("item-catalog", client =>
 {
     client.BaseAddress = new Uri("https://forever.warcraftdb.com/");
@@ -47,10 +57,12 @@ else
 }
 
 ICharacterDirectory directory = new MemoryCharacterDirectory();
+IUploadTokens uploadTokens = new MemoryUploadTokens();
 async Task<IEnumerable<Character>> AllCharacters(string guild)
 {
     if (localAuto) return localCharacters.Values;
     var active = roster.Members.Where(m => m.Guild == guild && !m.ReadOnly).Select(m => m.Id).ToHashSet();
+    active.UnionWith(await uploadTokens.Owners(guild));
     return roster.Characters.Where(c => c.Guild == guild)
         .Concat((await directory.List(guild)).Where(c => active.Contains(c.Owner)));
 }
@@ -67,6 +79,9 @@ if (!localAuto && !string.IsNullOrWhiteSpace(connectionString))
     var databaseDirectory = new PostgresCharacterDirectory(source);
     await databaseDirectory.Initialize();
     directory = databaseDirectory;
+    var databaseTokens = new PostgresUploadTokens(source);
+    await databaseTokens.Initialize();
+    uploadTokens = databaseTokens;
     store = postgres;
 }
 else if (localAuto)
@@ -91,7 +106,34 @@ if (!localAuto)
 }
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRateLimiter();
 app.MapGet("/healthz", () => Results.Ok());
+app.MapGet("/api/dashboard", () => Results.Ok(new
+{
+    publicGuild = localAuto ? null : publicGuild,
+    tokenRequestsGuild = localAuto || !selfReporting ? null : enrollmentGuild
+}));
+if (!localAuto && selfReporting && !string.IsNullOrWhiteSpace(enrollmentGuild))
+{
+    app.MapPost("/api/guilds/{guild}/upload-tokens", async (HttpContext http, string guild, TokenRequest request) =>
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (guild != enrollmentGuild) return Results.NotFound();
+        if (!ValidIdentityLabel(request.CharacterName, 80) || !ValidIdentityLabel(request.Realm, 100))
+            return Results.BadRequest("Enter a valid character name and realm.");
+        var token = "fp_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var owner = new UploadToken(guild, "upload-" + Guid.NewGuid().ToString("N"), request.CharacterName.Trim(), request.Realm.Trim());
+        await uploadTokens.Add(owner, UploadTokenHash.Compute(token));
+        return Results.Ok(new { token, owner.CharacterName, owner.Realm });
+    }).RequireRateLimiting("upload-token-requests");
+}
+
+static bool ValidIdentityLabel(string? value, int maximum) => value is { Length: > 0 } && value.Length <= maximum &&
+    !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+
+var publicRoutes = new HashSet<string>(new[] { "/presence", "/inventory/characters", "/inventory/{id}",
+    "/market/history", "/market/scans", "/market/prices", "/gear/candidates", "/crafting/estimate", "/crafters" }
+    .Select(path => "/api/guilds/{guild}" + path), StringComparer.Ordinal);
 var api = app.MapGroup("/api/guilds/{guild}");
 api.AddEndpointFilter(async (context, next) =>
 {
@@ -110,14 +152,29 @@ api.AddEndpointFilter(async (context, next) =>
         return await next(context);
     }
     var authorization = http.Request.Headers.Authorization.ToString();
+    var guild = http.Request.RouteValues["guild"]?.ToString();
+    if (authorization.Length == 0 && guild == publicGuild && HttpMethods.IsGet(http.Request.Method) &&
+        http.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { } path } && publicRoutes.Contains(path))
+        return await next(context);
     if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         return Results.Unauthorized();
     var supplied = Encoding.UTF8.GetBytes(authorization[7..]);
     var member = roster.Members.FirstOrDefault(m =>
         CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(m.Token), supplied));
+    if (member is null && authorization.Length == 74 && authorization.AsSpan(7).StartsWith("fp_", StringComparison.Ordinal) &&
+        await uploadTokens.Find(UploadTokenHash.Compute(authorization[7..])) is { } owner)
+    {
+        member = new Member(owner.Guild, owner.Id, "");
+        http.Items[typeof(UploadToken)] = owner;
+    }
     if (member is null) return Results.Unauthorized();
-    if (member.Guild != http.Request.RouteValues["guild"]?.ToString())
+    if (member.Guild != guild)
         return Forbidden("guild_mismatch");
+    if (http.Items.ContainsKey(typeof(UploadToken)) && HttpMethods.IsGet(http.Request.Method) &&
+        http.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { } tokenPath } &&
+        !publicRoutes.Contains(tokenPath) && tokenPath is not ("/api/guilds/{guild}/characters" or
+            "/api/guilds/{guild}/characters/{id}/sharing" or "/api/guilds/{guild}/reporting/status"))
+        return Forbidden("upload_token_read_scope");
     if (member.ReadOnly && !HttpMethods.IsGet(http.Request.Method))
         return Forbidden("read_only_token");
     http.Items[typeof(Member)] = member;
@@ -172,9 +229,11 @@ if (localAuto)
 if (selfReporting && !localAuto)
 {
     api.MapGet("/reporting/status", (HttpContext http) =>
-        ((Member)http.Items[typeof(Member)]!).ReadOnly
-            ? Forbidden("read_only_token")
-            : Results.Ok(new { mode = "forever-pool-guild" }));
+    {
+        if (((Member)http.Items[typeof(Member)]!).ReadOnly) return Forbidden("read_only_token");
+        http.Items.TryGetValue(typeof(UploadToken), out var owner);
+        return Results.Ok(new { mode = "forever-pool-guild", owner });
+    });
 
     api.MapPut("/reporting/characters", async (HttpContext http, LocalDiscovery discovery) =>
     {
@@ -302,8 +361,9 @@ api.MapGet("/inventory/{id}", async (HttpContext http, string guild, string id, 
 {
     var character = (await AllCharacters(guild)).SingleOrDefault(c => c.Id == id);
     if (character is null) return Results.NotFound();
-    var ownCharacter = ((Member)http.Items[typeof(Member)]!).Id == character.Owner;
-    var categories = progression == true
+    var member = http.Items[typeof(Member)] as Member;
+    var ownCharacter = member?.Id == character.Owner;
+    var categories = progression == true || member is null || (!ownCharacter && http.Items.ContainsKey(typeof(UploadToken)))
         ? ownCharacter ? new[] { "equipment", "xp", "professions", "recipes", "quests" }
             : new[] { "xp", "professions", "recipes", "quests" }
         : ReportCategories.Character;
@@ -615,6 +675,7 @@ async Task<List<SearchRow>> Search(string guild, string[] categories, Func<JsonE
 app.Run();
 
 record Roster(Member[] Members, Character[] Characters);
+record TokenRequest(string CharacterName, string Realm);
 record AuctionObservation(DateTimeOffset ObservedAt, DateTimeOffset SyncedAt, AuctionScan Scan);
 record Sharing(bool Enabled, long Generation);
 record SearchRow(string CharacterId, string Character, string Realm, string Category, string Status,

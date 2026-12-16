@@ -12,6 +12,10 @@ services:
         value: "false"
       - key: SelfReporting
         value: "true"
+      - key: PublicDashboardGuild
+        value: "Stood In Fire"
+      - key: TokenRequestsGuild
+        value: "Stood In Fire"
       - key: RosterJson
         sync: false
       - key: DATABASE_URL

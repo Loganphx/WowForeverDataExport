@@ -60,7 +60,7 @@ def main():
     shutil.copytree(api, guild_bundle / "local-api", dirs_exist_ok=True)
 
     config = dict(os.environ, LocalAuto="false", FixtureMemory="true",
-                  MarketCatalogEnabled="false", SelfReporting="false")
+                  MarketCatalogEnabled="false", SelfReporting="false", PublicDashboardGuild="", TokenRequestsGuild="")
     for key in ("ConnectionStrings__Pool", "DATABASE_URL", "RosterJson"):
         config.pop(key, None)
     fixture = dict(config, Roster=str(root / "fixtures" / "roster.json"))
@@ -85,6 +85,9 @@ def main():
     if postgres:
         with service(5115, guild) as origin:
             test("guild_acceptance.py", "--url", origin, "--verify-persisted", env=guild)
+    public = dict(guild, PublicDashboardGuild="Stood In Fire", TokenRequestsGuild="Stood In Fire")
+    with service(5116, public) as origin:
+        test("public_dashboard.py", "--url", origin, env=public)
 
 
 if __name__ == "__main__":

@@ -2,12 +2,12 @@
 
 The Blueprint uses a Render Starter web service and Basic-256mb PostgreSQL in Oregon, with 1 GB database storage. Render supplies an HTTPS onrender.com address. Its published estimate is about $13/month before storage and bandwidth. Confirm the total before deployment. [Render cost guide](https://render.com/articles/how-much-does-cloud-application-hosting-cost-for-small-businesses)
 
-1. Extract ForeverPool-Render-Source.zip into a private Git repository and push it. Keep render.yaml at the repository root.
-2. Run the roster helper with python deploy/roster.py add logan-phx. Repeat add with each unique member ID. The command creates private-roster.json and prints an individual token. Keep both private. The private roster is excluded from Git.
-3. In Render, choose **New → Blueprint**, connect the repository, and paste the complete roster into the RosterJson secret prompt. Review the cost before applying. The database is restricted to the private network. [Render Blueprint setup](https://render.com/docs/infrastructure-as-code)
-4. Once healthy, verify the HTTPS URL works and anonymous API requests are denied. Give each member the same URL and Windows guild ZIP. Send each token separately and privately. Use the included START HERE instructions to test Logan and one guildmate before broad rollout.
+1. Connect the Forever Pool GitHub repository and select `main` in Render. Keep `render.yaml` at the repository root.
+2. Use `python deploy/roster.py add logan-phx` to create a bootstrap uploader, or set `RosterJson` to `{"members":[],"characters":[]}` to start with self-service tokens only. Keep any bootstrap roster file private.
+3. In Render, choose **New → Blueprint** and supply `RosterJson` in the secret prompt. Review the cost before applying. The database is restricted to the private network. [Render Blueprint setup](https://render.com/docs/infrastructure-as-code)
+4. Verify the HTTPS dashboard opens without a token. Request an upload token using a test character name and realm, then verify the companion can preview and sync selected categories. Give members the URL and Windows guild ZIP.
 
-For later invites, use the same helper, update the RosterJson secret, and redeploy. Use rotate for a replacement token or remove to deactivate a member and hide their reports. Removal keeps stored history. Reuse a member ID only for the same person. The invite authenticates the sender. The character identity is self-reported.
+The Blueprint enables `PublicDashboardGuild` and `TokenRequestsGuild` for Stood In Fire. Public visitors can read the dashboard's shared guild roster, character progression, recipes and market data. Dashboard uploads require a token issued on request using a self-reported character name and realm. Tokens are hashed in PostgreSQL and shown once on issuance. Each token owns its own uploads. The submitted character name labels the token and does not verify an in-game identity. Members can revoke their shared categories from the companion. Remove `PublicDashboardGuild` from the service environment to require a token for dashboard reads.
 
 The bundled Windows x64 sync engine needs no separate .NET 8 runtime. The companion stores your token using current-user Windows protection. Guild sync previews selected data before enabling, and a revoked category stays revoked when the app rescans.
 

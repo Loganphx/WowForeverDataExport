@@ -177,7 +177,7 @@ Hover over, focus, or tap an item slot for the stack, location, and available Wa
 
 ## Guild hosting and Market
 
-The [hosting guide](deploy/HOSTING.md) covers Render, private member invites, and the Windows guild package. The local API still works without an invite. For hosted data, each member receives an individual token and reviews their share before running guild sync.
+The [hosting guide](deploy/HOSTING.md) covers Render, public dashboard access, self-service upload tokens, and the Windows guild package. Reporters request a token with their character name and realm, then review their share before starting guild sync.
 
 Market is a separate checkbox. Use the **Auction prices** search with a name or item ID. The market results include Mastercraft's saved listings with original timestamps and TSM's cached minimum buyouts and market averages. TSM quote age is unknown. Coverage includes recent Mastercraft records and a limited set of TSM queries, so a missing quote does not indicate item availability. The import never starts an auction scan or writes to the auction house.
 
@@ -189,7 +189,7 @@ Use **Auction price history** to look up an item by name or ID, or click **Histo
 
 The **Presence** export also includes the full observed guild roster, including offline characters. The dashboard shows each character's name, level, class, and status at the roster check. Unavailable level or class values are shown as unknown. Existing presence-only snapshots still show online names and activity until an updated addon shares a full roster.
 
-The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. The **Presence** companion option shares the online names and recent observed logons and logoffs with the private dashboard for that guild. The dashboard shows the last observed and synced times, and lists observed changes from the past 24 hours. It treats the first roster as a baseline and does not infer logoffs from incomplete rosters or gaps in observation. WoW writes this report through SavedVariables on reload or normal logout, so the dashboard can lag behind the in-game report.
+The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. The **Presence** companion option shares online names and observed logons and logoffs with the guild dashboard. The dashboard shows the last observed and synced times, and lists observed changes from the past 24 hours. It treats the first roster as a baseline and does not infer logoffs from incomplete rosters or gaps in observation. WoW writes this report through SavedVariables on reload or normal logout, so the dashboard can lag behind the in-game report.
 
 ### Forever Pool auction scans
 

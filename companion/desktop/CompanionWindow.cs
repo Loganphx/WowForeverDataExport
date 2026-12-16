@@ -275,7 +275,8 @@ sealed class CompanionWindow : Form
                 if (await RunWorker("guild-preview", settings, selected) != 0 || quitting) return;
                 if (MessageBox.Show(this,
                     "Share the selected categories with " + settings[1] + " at " + settings[2] +
-                    "? This includes new characters found in this WoW folder. Review the payload in the output pane.",
+                    "? This includes new characters found in this WoW folder. Review the payload in the output pane. " +
+                    "On a public dashboard, shared roster, progression, recipes, and market reports are visible to visitors.",
                     "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
                 var protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(token.Text.Trim()), null,
