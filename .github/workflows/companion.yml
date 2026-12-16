@@ -49,6 +49,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ForeverPool-Companion-Setup.exe \
-            --verify-tag --latest --title "Forever Pool Windows Companion ${GITHUB_REF_NAME#companion-}" \
-            --notes "Download the Windows x64 installer. It adds a Start menu shortcut and offers to run the companion at Windows sign-in. The World of Warcraft addon is available separately on CurseForge."
+          asset=ForeverPool-Companion-Setup.exe
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "The companion release is already public."
+              exit 1
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "Forever Pool Windows Companion ${GITHUB_REF_NAME#companion-}" \
+              --notes "Download the Windows x64 installer. It adds a Start menu shortcut and offers to run the companion at Windows sign-in. The World of Warcraft addon is available separately on CurseForge."
+          fi
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | select(.name == "ForeverPool-Companion-Setup.exe") | .name' | grep -Fxq "$asset"; then
+            previous=$(mktemp)
+            gh release download "$GITHUB_REF_NAME" --pattern "$asset" --output "$previous" --clobber
+            cmp "$previous" "dist/$asset"
+          else
+            gh release upload "$GITHUB_REF_NAME" "dist/$asset"
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
