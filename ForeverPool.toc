@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Pool
 ## Notes: Character snapshots and an in-game report
-## Version: 0.3.2
+## Version: 0.3.3
 ## OptionalDeps: Mastercraft, TradeSkillMaster
 ## SavedVariables: ForeverPoolAuctionSettings
 ## SavedVariablesPerCharacter: ForeverPoolExport, ForeverPoolLoot
