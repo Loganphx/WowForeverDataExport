@@ -4,6 +4,9 @@ const status = document.querySelector('#status');
 const table = document.querySelector('table');
 const body = table.tBodies[0];
 const kind = form.elements.kind;
+connection.addEventListener('submit', () => {
+    document.querySelector('#guild-heading').textContent = connection.elements.guild.value.trim() || 'Forever Pool';
+});
 const local = location.hostname === '127.0.0.1' && location.port === '5089';
 if (local) {
     connection.elements.guild.value = 'Stood In Fire';

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forever Pool</title>
-<link rel="stylesheet" href="pool.css?v=auction-depth">
-<script defer src="pool.js?v=public-dashboard"></script>
+<link rel="stylesheet" href="pool.css?v=ember">
+<script defer src="pool.js?v=ember"></script>
 <script defer src="character-report.js?v=progression-market"></script>
 <script defer src="inventory.js?v=progression-market"></script>
 <script defer src="market-history.js?v=auction-depth"></script>
@@ -15,8 +15,21 @@
 <script defer src="access.js?v=1"></script>
 </head>
 <body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="#top">Forever Pool</a>
+    <nav aria-label="Dashboard">
+      <a href="#guild-presence">Guild roster</a>
+      <a href="#inventory">Characters</a>
+      <a href="#guild-search">Auction prices and recipes</a>
+      <a href="#history">Price history</a>
+    </nav>
+  </div>
+</header>
 <main>
-  <h1>Forever Pool</h1>
+  <header class="guild-heading" id="top">
+    <h1 id="guild-heading">Stood In Fire</h1>
+  </header>
   <form id="connection">
     <label>Guild <input name="guild" value="Stood In Fire" required autocomplete="off"></label>
     <label>Access token <input name="token" type="password" required autocomplete="off"></label>
@@ -62,7 +75,7 @@
     </section>
     <div id="character-report" class="character-report"></div>
   </section>
-  <section aria-labelledby="search-title">
+  <section id="guild-search" aria-labelledby="search-title">
   <h2 id="search-title">Auction prices and learned recipes</h2>
   <form id="search">
     <label>Search <select name="kind"><option value="market">Auction prices</option><option value="crafters">Learned recipes</option></select></label>
