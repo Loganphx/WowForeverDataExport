@@ -32,6 +32,8 @@ builder.Services.AddHttpClient("armory", client =>
     client.BaseAddress = new Uri("https://worldofwarcraft.blizzard.com/");
     client.Timeout = TimeSpan.FromSeconds(5);
     client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ForeverPool/1.0 (+https://github.com/Loganphx/WowForeverDataExport)");
+    client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton<ArmoryMedia>();
 

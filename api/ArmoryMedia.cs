@@ -14,7 +14,8 @@ sealed partial class ArmoryMedia(IHttpClientFactory clients, IConfiguration conf
         if (!NameSlug().IsMatch(slug)) return null;
 
         if (cache.TryGetValue(slug, out ArmoryAppearance? cached)) return cached;
-        var path = $"forever/{region}/armory/character/{Uri.EscapeDataString(slug)}/";
+        var locale = region switch { "eu" => "en-gb", "kr" => "ko-kr", "tw" => "zh-tw", _ => "en-us" };
+        var path = $"{locale}/forever/{region}/armory/character/{Uri.EscapeDataString(slug)}/";
         using var client = clients.CreateClient("armory");
         var profile = new Uri(client.BaseAddress!, path);
         string? image = null;
