@@ -189,7 +189,7 @@ Use **Auction price history** to look up an item by name or ID, or click **Histo
 
 The **Presence** export also includes the full observed guild roster, including offline characters. The dashboard shows each character's name, level, class, and status at the roster check. Unavailable level or class values are shown as unknown. Existing presence-only snapshots still show online names and activity until an updated addon shares a full roster.
 
-The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. With **Presence** selected in the companion, click **Turn live on** in the Forever Pool panel to sync while WoW is in the foreground. Hosted in-session sync sends Presence for characters the companion recognizes from SavedVariables. The dashboard checks for changes every 10 seconds while visible. It shows the last observed and synced times and the previous 24 hours of observed logons and logoffs. It uses the first roster as a baseline and skips transitions across incomplete rosters or gaps. SavedVariables still provide updates after reload or normal logout.
+The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. Click **Turn live on** in the Forever Pool panel to sync while WoW is in the foreground. Hosted in-session sync supports the selected **Presence**, **XP**, **Equipment**, **Professions**, **Quests**, and **Recipes** categories for characters the companion recognizes from SavedVariables. Open each crafting window to observe its learned recipes. The dashboard checks for roster changes every 10 seconds while visible. It shows the last observed and synced times and the previous 24 hours of observed logons and logoffs. It uses the first roster as a baseline and skips transitions across incomplete rosters or gaps. SavedVariables still provide updates after reload or normal logout.
 
 ### Forever Pool auction scans
 
@@ -218,6 +218,8 @@ New captures include the explored map tiles and available landmarks for the capt
 ## In-game panel
 
 Type /fpool in WoW to open the character snapshot panel. Inventory, Progress, and Activity show the latest observation for each locally captured section. Use Capture now to take a snapshot, or Pause auto capture and Resume auto capture to change automatic collection for this character. Bank and recipe data still depend on opening the corresponding game window. Press Escape or use the close button to dismiss the panel. Guild sharing is managed in the companion.
+
+Select **Drop tables** in the panel to search your character's local loot history by mob name or NPC ID. The tracker counts creature kills credited to you or your active pet and records items when the loot window links them to those corpses. The table shows quantities and the fraction of corpses with readable loot sources that yielded each item. Kills whose loot could not be read stay in the kill count without adding a zero to the drop-rate sample. These observations are saved per character on a normal logout or UI reload and stay local.
 
 ## CurseForge addon releases
 

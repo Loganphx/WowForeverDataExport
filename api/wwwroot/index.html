@@ -4,25 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forever Pool</title>
-<link rel="stylesheet" href="pool.css?v=ember">
+<link rel="stylesheet" href="pool.css?v=views">
+<script defer src="dashboard.js?v=1"></script>
 <script defer src="pool.js?v=ember"></script>
 <script defer src="character-report.js?v=progression-market"></script>
-<script defer src="inventory.js?v=progression-market"></script>
-<script defer src="market-history.js?v=auction-depth"></script>
-<script defer src="gear.js?v=auction-depth"></script>
-<script defer src="auction-scans.js?v=1"></script>
+<script defer src="inventory.js?v=views"></script>
+<script defer src="market-history.js?v=views"></script>
+<script defer src="gear.js?v=views"></script>
+<script defer src="auction-scans.js?v=views"></script>
 <script defer src="presence.js?v=3"></script>
-<script defer src="access.js?v=1"></script>
+<script defer src="access.js?v=views"></script>
 </head>
 <body>
 <header class="site-header">
   <div class="site-header-inner">
-    <a class="site-brand" href="#top">Forever Pool</a>
+    <a class="site-brand" href="#inventory">Forever Pool</a>
     <nav aria-label="Dashboard">
-      <a href="#guild-presence">Guild roster</a>
       <a href="#inventory">Characters</a>
       <a href="#guild-search">Auction prices and recipes</a>
+      <a href="#auction-scans">Listings</a>
       <a href="#history">Price history</a>
+      <a href="#guild-presence">Guild roster</a>
     </nav>
   </div>
 </header>
@@ -30,6 +32,8 @@
   <header class="guild-heading" id="top">
     <h1 id="guild-heading">Stood In Fire</h1>
   </header>
+  <details id="dashboard-access" open>
+  <summary>Dashboard access</summary>
   <form id="connection">
     <label>Guild <input name="guild" value="Stood In Fire" required autocomplete="off"></label>
     <label>Access token <input name="token" type="password" required autocomplete="off"></label>
@@ -45,13 +49,14 @@
     <p id="upload-token-status" role="status"></p>
     <label id="upload-token-output" hidden>Upload token <input readonly autocomplete="off" spellcheck="false"></label>
   </details>
-  <section id="guild-presence" aria-labelledby="presence-title">
+  </details>
+  <section id="guild-presence" data-dashboard-view hidden aria-labelledby="presence-title">
     <h2 id="presence-title">Guild roster and activity</h2>
     <button type="button" id="presence-refresh">Refresh report</button>
     <p id="presence-status" role="status"></p>
     <div id="presence-results" class="character-report"></div>
   </section>
-  <section id="inventory" aria-labelledby="inventory-title">
+  <section id="inventory" data-dashboard-view aria-labelledby="inventory-title">
     <div class="inventory-toolbar">
       <div>
         <h2 id="inventory-title">Gear and progression</h2>
@@ -75,7 +80,7 @@
     </section>
     <div id="character-report" class="character-report"></div>
   </section>
-  <section id="guild-search" aria-labelledby="search-title">
+  <section id="guild-search" data-dashboard-view hidden aria-labelledby="search-title">
   <h2 id="search-title">Auction prices and learned recipes</h2>
   <form id="search">
     <label>Search <select name="kind"><option value="market">Auction prices</option><option value="crafters">Learned recipes</option></select></label>
@@ -90,7 +95,7 @@
     </table>
   </div>
   </section>
-  <section id="auction-scans" aria-labelledby="scan-title">
+  <section id="auction-scans" data-dashboard-view hidden aria-labelledby="scan-title">
     <h2 id="scan-title">Forever Pool auction scans</h2>
     <form id="scan-search">
       <label>Item ID <input name="itemId" type="number" min="1" max="2147483647" step="1" value="3858" required></label>
@@ -100,7 +105,7 @@
     <p id="scan-status" role="status"></p>
     <div id="scan-result"></div>
   </section>
-  <section id="history" aria-labelledby="history-title">
+  <section id="history" data-dashboard-view hidden aria-labelledby="history-title">
     <h2 id="history-title">Auction price history</h2>
     <form id="history-search">
       <label>Item name or ID <input name="item" maxlength="128" required></label>

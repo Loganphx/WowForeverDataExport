@@ -23,7 +23,7 @@ async function showMarketHistory(item, name) {
     historyItemInput.value = item;
     historyResult.replaceChildren();
     historyStatus.textContent = 'Loading price history…';
-    if (name) document.querySelector('#history').scrollIntoView({ block: 'start' });
+    if (dashboardView.id !== 'history') openDashboardView('history');
     try {
         const rows = await requestGuild('/market/history?' + params, signal);
         if (signal.aborted) return;

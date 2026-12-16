@@ -27,11 +27,12 @@ document.addEventListener('keydown', event => {
 window.addEventListener('resize', positionItemTooltip);
 window.addEventListener('scroll', positionItemTooltip, { passive: true });
 if (local) loadCharacters();
-if (local) window.setInterval(() => {
-    if (document.hidden || activeTooltip || document.querySelector('#character-report :focus, #gear-upgrades :focus'))
+window.setInterval(() => {
+    if (document.hidden || document.querySelector('#inventory').hidden || activeTooltip ||
+        document.querySelector('#character-report :focus, #gear-upgrades :focus'))
         return;
     if (characterSelect.value) loadInventory(true);
-    else if (characterSelect.options.length <= 1) loadCharacters();
+    else if (local && characterSelect.options.length <= 1) loadCharacters();
 }, 8000);
 
 function clearInventory(message) {

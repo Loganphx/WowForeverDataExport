@@ -18,7 +18,7 @@ scanForm.addEventListener('submit', event => {
 function openAuctionScans(itemId, quantity) {
     scanForm.elements.itemId.value = itemId;
     if (quantity != null) scanForm.elements.quantity.value = quantity;
-    scanForm.scrollIntoView({ block: 'start' });
+    openDashboardView('auction-scans');
     scanForm.requestSubmit();
 }
 

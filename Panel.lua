@@ -194,6 +194,8 @@ local function buildPanel()
         tab:SetPoint("TOPLEFT", 16 + (index - 1) * 118, -70)
         tabs[index] = tab
     end
+    local loot = button(panel, "Drop tables", 111, addon.toggleLootPanel)
+    loot:SetPoint("TOPLEFT", 16 + #views * 118, -70)
 
     local timestampLabel = label(panel, "GameFontNormalSmall", palette.muted)
     timestampLabel:SetPoint("TOPRIGHT", -24, -105)

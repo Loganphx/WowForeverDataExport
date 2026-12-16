@@ -14,6 +14,8 @@ async function configureDashboard() {
             const token = connection.elements.token;
             token.required = false;
             token.closest('label').firstChild.textContent = 'Upload token (optional) ';
+            if (!token.value && !document.querySelector('#dashboard-access').contains(document.activeElement))
+                document.querySelector('#dashboard-access').open = false;
             if (!token.value) connection.requestSubmit();
         }
         if (!configuration.tokenRequestsGuild) return;

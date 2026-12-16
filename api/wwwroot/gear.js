@@ -34,6 +34,7 @@ function selectGearCandidate(itemId) {
         return;
     }
     gearItemInput.value = itemId;
+    openDashboardView('inventory');
     gearPanel.scrollIntoView({ block: 'nearest' });
     gearForm.elements.slot.focus();
 }
