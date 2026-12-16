@@ -84,6 +84,15 @@ with tempfile.TemporaryDirectory() as folder:
     presence_fixture = json.loads(presence_preview)["sections"]["presence"]["data"]
     assert presence_fixture["online"] == ["Friend-Realm"] and presence_fixture["changes"][0]["online"] is True
     assert presence_fixture["members"][1] == {"name": "Other-Realm", "level": 31, "class": "Hunter", "online": False}
+    second_export = target.parents[3] / "91/Logan-Phx/SavedVariables/ForeverPool.lua"
+    second_export.parent.mkdir(parents=True)
+    second_export.write_text(target.read_text(encoding="utf-8").replace('["realm"] = "US PvP"', '["realm"] = ""'), encoding="utf-8")
+    scoped_env = dict(env, FOREVER_POOL_GUILD_CHARACTER="Logan Phx")
+    scoped_preview = json.loads(subprocess.check_output(
+        engine + ["guild-preview", folder, guild, args.url, "presence"], env=scoped_env))
+    assert scoped_preview["name"] == "Logan Phx" and scoped_preview["realm"] == "Forever (91)"
+    assert scoped_preview["sections"]["presence"]["data"]["realm"] == "Forever (91)"
+    second_export.unlink()
     worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market", "auction"], env=env)
     try:
         for _ in range(40):

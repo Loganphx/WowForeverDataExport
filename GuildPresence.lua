@@ -69,6 +69,7 @@ local function observeRoster()
     export.presence = { observedAtUnix = now, data = {
         guild = guild, realm = realm, online = online, changes = changes, members = members
     } }
+    if export.liveEnabled then addon.publishLive(export, { "presence" }) end
     addon.refreshPanel()
 end
 

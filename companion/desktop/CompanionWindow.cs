@@ -18,6 +18,7 @@ sealed class CompanionWindow : Form
     readonly TextBox wowFolder = new TextBox();
     readonly ComboBox exports = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly TextBox token = new TextBox { UseSystemPasswordChar = true };
+    readonly TextBox guildCharacter = new TextBox();
     readonly CheckBox[] categories = {
         Category("Bags"), Category("Bank"), Category("Gold"), Category("XP"),
         Category("Professions"), Category("Equipment"), Category("Reputations"), Category("Quests"),
@@ -70,6 +71,7 @@ sealed class CompanionWindow : Form
         Row("API address", server);
         Row("Guild", guild);
         Row("Access token", token);
+        Row("Guild character (optional)", guildCharacter);
         if (!hostedOnly)
         {
             Row("Character", character);
@@ -237,6 +239,7 @@ sealed class CompanionWindow : Form
             wowFolder.Text = profile.Folder;
             server.Text = profile.Address;
             guild.Text = profile.Guild;
+            guildCharacter.Text = profile.CharacterName ?? "";
             token.Text = Encoding.UTF8.GetString(ProtectedData.Unprotect(
                 Convert.FromBase64String(profile.ProtectedToken), null, DataProtectionScope.CurrentUser));
             foreach (var choice in categories)
@@ -275,7 +278,7 @@ sealed class CompanionWindow : Form
                 if (await RunWorker("guild-preview", settings, selected) != 0 || quitting) return;
                 if (MessageBox.Show(this,
                     "Share the selected categories with " + settings[1] + " at " + settings[2] +
-                    "? This includes new characters found in this WoW folder. Review the payload in the output pane. " +
+                    "? Review the characters and payload in the output pane. " +
                     "On a public dashboard, shared roster, progression, recipes, and market reports are visible to visitors.",
                     "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
@@ -285,7 +288,7 @@ sealed class CompanionWindow : Form
                 File.WriteAllText(guildProfilePath, json.Serialize(new GuildProfile
                 {
                     Folder = settings[0], Guild = settings[1], Address = settings[2], Categories = selected,
-                    ProtectedToken = Convert.ToBase64String(protectedToken), Resume = true
+                    ProtectedToken = Convert.ToBase64String(protectedToken), Resume = true, CharacterName = guildCharacter.Text.Trim()
                 }));
             }
 
@@ -321,6 +324,7 @@ sealed class CompanionWindow : Form
         public string Address { get; set; }
         public string[] Categories { get; set; }
         public string ProtectedToken { get; set; }
+        public string CharacterName { get; set; }
         public bool Resume { get; set; }
     }
 
@@ -674,6 +678,7 @@ sealed class CompanionWindow : Form
             RedirectStandardError = true, RedirectStandardInput = true
         };
         start.EnvironmentVariables["FOREVER_POOL_TOKEN"] = token.Text.Trim();
+        start.EnvironmentVariables["FOREVER_POOL_GUILD_CHARACTER"] = guildCharacter.Text.Trim();
         start.EnvironmentVariables["LocalPort"] = "5089";
         return start;
     }

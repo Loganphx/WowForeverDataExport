@@ -10,30 +10,34 @@ static class ReportData
         "quests" => Collection(Table(data), Quest),
         "market" => Table(data).Values.Select(row => Market(Table(row))).ToArray(),
         "recipes" => Entries(data, Recipe),
-        "presence" => Presence(Table(data)),
         _ => throw new FormatException("Unsupported character report category.")
     };
 
-    static object Presence(Dictionary<object, object?> data) => new
+    public static object Presence(object? data, string? fallbackRealm)
     {
-        guild = Text(data, "guild"),
-        realm = Text(data, "realm"),
-        online = Table(data.GetValueOrDefault("online")).Values.Select(value => value as string ??
-            throw new FormatException("Invalid guild character name.")).ToArray(),
-        members = data.TryGetValue("members", out var members) ? Entries(members, row => new
+        var report = Table(data);
+        var realm = report.GetValueOrDefault("realm") as string;
+        return new
         {
-            name = Text(row, "name"),
-            level = row.GetValueOrDefault("level") as long?,
-            @class = row.GetValueOrDefault("class") as string,
-            online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
-        }) : null,
-        changes = Entries(data.GetValueOrDefault("changes"), row => new
-        {
-            name = Text(row, "name"),
-            at = Integer(row, "at"),
-            online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
-        })
-    };
+            guild = Text(report, "guild"),
+            realm = string.IsNullOrWhiteSpace(realm) ? fallbackRealm ?? throw new FormatException("Missing guild roster realm.") : realm,
+            online = Table(report.GetValueOrDefault("online")).Values.Select(value => value as string ??
+                throw new FormatException("Invalid guild character name.")).ToArray(),
+            members = report.TryGetValue("members", out var members) ? Entries(members, row => new
+            {
+                name = Text(row, "name"),
+                level = row.GetValueOrDefault("level") as long?,
+                @class = row.GetValueOrDefault("class") as string,
+                online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
+            }) : null,
+            changes = Entries(report.GetValueOrDefault("changes"), row => new
+            {
+                name = Text(row, "name"),
+                at = Integer(row, "at"),
+                online = row.GetValueOrDefault("online") is bool online ? online : throw new FormatException("Invalid guild presence state.")
+            })
+        };
+    }
 
     public static object Auction(object? data, object? backlog) => AuctionPayload(Table(data), backlog is null ? null :
         Entries(backlog, entry => new

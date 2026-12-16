@@ -155,7 +155,7 @@ local function capture(automatic, only)
     if not only and export.liveEnabled then
         -- Resend last observations so a missed screen frame can recover without changing timestamps.
         captured = {"bags", "bank", "gold", "xp", "professions", "equipment", "reputations",
-            "quests", "recipes", "market"}
+            "quests", "recipes", "market", "presence"}
         if not export.travelDisabled then captured[#captured + 1] = "travel" end
     end
     addon.publishLive(export, captured)

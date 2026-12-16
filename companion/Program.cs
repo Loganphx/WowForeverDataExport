@@ -191,7 +191,7 @@ Dictionary<string, Section> ReadSections()
 }
 
 static Dictionary<string, Section> BuildSections(Dictionary<object, object?> export, HashSet<string> selected,
-    string? path, MastercraftMarket mastercraft)
+    string? path, MastercraftMarket mastercraft, string? liveRealm = null)
 {
     var sections = new Dictionary<string, Section>();
     foreach (var category in selected.Order())
@@ -203,7 +203,8 @@ static Dictionary<string, Section> BuildSections(Dictionary<object, object?> exp
         object payload = category == "gold"
             ? Integer(section, "data")
             : category == "auction" ? ReportData.Auction(data, export.GetValueOrDefault("auctionBacklog"))
-            : category is "market" or "recipes" or "presence" || ReportCategories.Progress.Contains(category) ? ReportData.Map(category, data)
+            : category == "presence" ? ReportData.Presence(data, path is null ? liveRealm : ExportRealm(export, path))
+            : category is "market" or "recipes" || ReportCategories.Progress.Contains(category) ? ReportData.Map(category, data)
             : Table(data).Values.Select(value =>
             {
                 var slot = Table(value);
@@ -242,6 +243,9 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
     }
 
     var mastercraft = new MastercraftMarket();
+    var wantedCharacter = remote is null ? null : Environment.GetEnvironmentVariable("FOREVER_POOL_GUILD_CHARACTER")?.Trim();
+    bool Matches(string name) => string.IsNullOrEmpty(wantedCharacter) ||
+        string.Equals(name, wantedCharacter, StringComparison.OrdinalIgnoreCase);
     if (mode == "guild-preview")
     {
         var included = 0;
@@ -250,7 +254,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
             try
             {
                 var export = ReadNamedExport(path);
-                if (export is null) continue;
+                if (export is null || !Matches(export.Value.Name)) continue;
                 var sections = BuildSections(export.Value.Data, selected, path, mastercraft);
                 if (sections.Count == 0) continue;
                 Console.WriteLine(JsonSerializer.Serialize(new { export.Value.Name, export.Value.Realm, sections },
@@ -291,7 +295,8 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         {
             var status = await client.GetFromJsonAsync<LocalStatus>(route + statusPath);
             if (status?.Mode != expectedMode) throw new HttpRequestException("The API did not identify the selected sync mode.");
-            var characters = await client.GetFromJsonAsync<LocalCharacter[]>(route + "/characters") ?? [];
+            var characters = (await client.GetFromJsonAsync<LocalCharacter[]>(route + "/characters") ?? [])
+                .Where(character => Matches(character.Name)).ToArray();
             foreach (var character in characters)
             {
                 var sharingRoute = route + "/characters/" + Uri.EscapeDataString(character.Id) + "/sharing";
@@ -316,14 +321,15 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
 
     using var screenStop = new CancellationTokenSource();
     var screen = new LiveScreen();
-    // Start the screen reader only for the local dashboard. Guild sync still uses reviewed exports.
-    var watch = remote is null ? screen.Watch(screenStop.Token) : Task.CompletedTask;
+    var liveCategories = remote is null ? selected : selected.Where(category => category == "presence").ToHashSet();
+    var watch = liveCategories.Count > 0 ? screen.Watch(screenStop.Token) : Task.CompletedTask;
     var live = new Dictionary<(string Guid, string Category), Dictionary<object, object?>>();
     var identities = new Dictionary<string, (string Name, string Realm)>(StringComparer.Ordinal);
     var nextDiskScan = DateTimeOffset.MinValue;
     using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4));
     Console.WriteLine("Scanning all Forever character exports every minute.");
     if (remote is null) Console.WriteLine("For in-session local updates, use /fpool live on in WoW.");
+    else if (liveCategories.Count > 0) Console.WriteLine("With WoW in the foreground and live relay on, guild presence syncs in-session.");
     try
     {
         do
@@ -345,7 +351,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                 if (frame?.GetValueOrDefault("version") is not 1L ||
                     frame.GetValueOrDefault("guid") is not string guid || !guid.StartsWith("Player-", StringComparison.Ordinal))
                     continue;
-                foreach (var category in selected)
+                foreach (var category in liveCategories)
                     if (frame.ContainsKey(category)) live[(guid, category)] = frame;
             }
             if (!scanDisk && live.Count == 0) continue;
@@ -380,7 +386,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                 try
                 {
                     var export = ReadNamedExport(path);
-                    if (export is null) continue;
+                    if (export is null || !Matches(export.Value.Name)) continue;
                     var (guid, name, realm, data) = export.Value;
                     identities[guid] = (name, realm);
                     await Upload(guid, name, realm, BuildSections(data, selected, path, mastercraft));
@@ -398,6 +404,11 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                     var name = frame.GetValueOrDefault("name") as string;
                     var realm = frame.GetValueOrDefault("realm") as string;
                     if (identities.TryGetValue(guid, out var identity)) (name, realm) = identity;
+                    else if (remote is not null)
+                    {
+                        live.Remove((guid, category));
+                        continue;
+                    }
                     if (string.IsNullOrWhiteSpace(realm) && guid.Split('-') is [_, var server, _] &&
                         server.All(char.IsAsciiDigit) && server.Length > 0) realm = $"Forever ({server})";
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(realm))
@@ -405,7 +416,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                         live.Remove((guid, category));
                         continue;
                     }
-                    await Upload(guid, name, realm, BuildSections(frame, [category], null, mastercraft), true);
+                    await Upload(guid, name, realm, BuildSections(frame, [category], null, mastercraft, realm), true);
                     live.Remove((guid, category));
                 }
                 catch (Exception e) when (e is FormatException or ArgumentOutOfRangeException)
@@ -487,10 +498,13 @@ static (string Guid, string Name, string Realm, Dictionary<object, object?> Data
     var characterFolder = Directory.GetParent(path)!.Parent!;
     var name = data.GetValueOrDefault("name") as string;
     var realm = data.GetValueOrDefault("realm") as string;
-    if (string.IsNullOrWhiteSpace(realm))
-        return (guid, characterFolder.Name.Replace('-', ' '), "Forever (" + characterFolder.Parent!.Name + ")", data);
-    return (guid, string.IsNullOrWhiteSpace(name) ? characterFolder.Name.Replace('-', ' ') : name, realm, data);
+    return (guid, string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(realm)
+        ? characterFolder.Name.Replace('-', ' ') : name, ExportRealm(data, path), data);
 }
+
+static string ExportRealm(Dictionary<object, object?> data, string path) =>
+    data.GetValueOrDefault("realm") is string realm && !string.IsNullOrWhiteSpace(realm) ? realm :
+        "Forever (" + Directory.GetParent(path)!.Parent!.Parent!.Name + ")";
 
 static bool TryServer(string address, out Uri server)
 {
@@ -540,4 +554,4 @@ record LocalSharing(string Id, long Generation, string[] Shared);
 
 record LocalStatus(string Mode);
 
-record LocalCharacter(string Id);
+record LocalCharacter(string Id, string Name);

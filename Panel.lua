@@ -1,6 +1,6 @@
 local _, addon = ...
 
-local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus
+local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus, liveButton
 local auctionControls, auctionScanButton, auctionScanStatus
 local selected = 1
 local palette = {
@@ -123,6 +123,7 @@ function addon.refreshPanel()
     status:SetText(("Auto capture %s  /  Live relay %s"):format(automatic and "on" or "off", relay and "on" or "off"))
     status:SetTextColor(unpack(automatic and palette.positive or palette.muted))
     autoButton.caption:SetText(automatic and "Pause auto capture" or "Resume auto capture")
+    liveButton.caption:SetText(export.liveEnabled and "Turn live off" or "Turn live on")
     renderScanControls(scanButton, scanStatus, "Scan auction house")
 
     for index, tab in ipairs(tabs) do
@@ -239,6 +240,10 @@ local function buildPanel()
     autoButton:SetPoint("LEFT", capture, "RIGHT", 8, 0)
     scanButton = button(panel, "Scan auction house", 138, function() run("scan") end)
     scanButton:SetPoint("LEFT", autoButton, "RIGHT", 8, 0)
+    liveButton = button(panel, "Turn live on", 100, function()
+        run(ForeverPoolExport and ForeverPoolExport.liveEnabled and "live off" or "live on")
+    end)
+    liveButton:SetPoint("LEFT", scanButton, "RIGHT", 8, 0)
     local note = label(panel, "GameFontHighlightSmall", palette.muted)
     note:SetPoint("BOTTOMLEFT", 16, 14)
     note:SetText("Local observations. Guild sharing is managed by the companion.")

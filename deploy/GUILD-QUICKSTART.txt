@@ -11,8 +11,9 @@ Forever Pool for Stood In Fire
    Companion\Forever Pool Companion.exe with the dashboard address.
    Leave the guild as Stood In Fire.
 4. Browse to your WoW folder, choose reporting categories, and click
-   Start guild sync. Review the preview and confirm. Sync discovers
-   your saved characters and resumes automatically on future launches.
+   Start guild sync. To sync one saved character, enter its name in
+   Guild character. Review the preview and confirm. Sync resumes
+   automatically on future launches.
 5. Open the dashboard in a browser to see shared reports. The roster,
    progression, recipes and auction results are visible to visitors.
    Choose Auction prices and search for an item such as Thorium Bar.

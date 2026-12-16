@@ -2,32 +2,53 @@ const presenceButton = document.querySelector('#presence-refresh');
 const presenceStatus = document.querySelector('#presence-status');
 const presenceResults = document.querySelector('#presence-results');
 let presenceRequest;
+let presenceLoaded = local;
+let lastPresenceRender;
 
 connection.addEventListener('input', () => {
     presenceRequest?.abort();
+    presenceLoaded = local;
+    lastPresenceRender = undefined;
     presenceStatus.textContent = '';
     presenceResults.replaceChildren();
 });
 connection.addEventListener('submit', loadGuildPresence);
 presenceButton.addEventListener('click', loadGuildPresence);
 if (local) loadGuildPresence();
+window.setInterval(() => {
+    if (presenceLoaded && !document.hidden && !presenceRequest) loadGuildPresence(true);
+}, 10000);
 
-async function loadGuildPresence() {
+async function loadGuildPresence(quiet = false) {
     if (!connection.reportValidity()) return;
     presenceRequest?.abort();
     presenceRequest = new AbortController();
     const { signal } = presenceRequest;
-    presenceStatus.textContent = 'Loading guild presence…';
+    presenceLoaded = true;
+    if (quiet !== true) presenceStatus.textContent = 'Loading guild presence…';
     try {
         const realms = await requestGuild('/presence', signal);
         if (signal.aborted) return;
-        presenceResults.replaceChildren(...realms.map(renderRealmPresence));
+        const renderKey = JSON.stringify([realms, realms.map(realm => Math.floor((Date.now() - Date.parse(realm.observedAt)) / 60000))]);
+        if (renderKey !== lastPresenceRender) {
+            const expanded = Array.from(presenceResults.querySelectorAll('details'), section => section.open);
+            presenceResults.replaceChildren(...realms.map(renderRealmPresence));
+            if (quiet === true) presenceResults.querySelectorAll('details').forEach((section, index) => {
+                if (expanded[index] !== undefined) section.open = expanded[index];
+            });
+            lastPresenceRender = renderKey;
+        }
         presenceStatus.textContent = realms.length ? '' : 'No guild presence report has been shared.';
     } catch (error) {
         if (!signal.aborted) {
-            presenceResults.replaceChildren();
+            if (quiet !== true) {
+                presenceResults.replaceChildren();
+                lastPresenceRender = undefined;
+            }
             presenceStatus.textContent = error.message;
         }
+    } finally {
+        if (presenceRequest?.signal === signal) presenceRequest = undefined;
     }
 }
 
