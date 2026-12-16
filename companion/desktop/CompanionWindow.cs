@@ -123,6 +123,7 @@ sealed class CompanionWindow : Form
         }
         var choices = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         choices.Controls.AddRange(categories);
+        if (hostedOnly) categories.Single(box => box.Text == "Travel").Visible = false;
         Row("Share categories", choices);
         settings.SetColumnSpan(choices, 2);
         Row("Guild location", hostedTravel);
@@ -256,9 +257,7 @@ sealed class CompanionWindow : Form
             guildCharacter.Text = profile.CharacterName ?? "";
             token.Text = Encoding.UTF8.GetString(ProtectedData.Unprotect(
                 Convert.FromBase64String(profile.ProtectedToken), null, DataProtectionScope.CurrentUser));
-            foreach (var choice in categories)
-                choice.Checked = profile.Categories.Contains(choice.Text.ToLowerInvariant());
-            hostedTravel.Checked = profile.Categories.Contains("travel");
+            RestoreGuildCategories(profile.Categories);
             if (profile.Resume) await RunGuildSync(true);
         }
         catch (Exception error) { if (!quitting) Append("Guild profile: " + error.Message); }
@@ -290,10 +289,13 @@ sealed class CompanionWindow : Form
             {
                 output.Clear();
                 if (await RunWorker("guild-preview", settings, selected) != 0 || quitting) return;
+                var location = selected.Contains("travel") ?
+                    "\r\n\r\nExact travel includes your character's in-game map and coordinates." : "";
                 if (MessageBox.Show(this,
                     "Share the selected categories with " + settings[1] + " at " + settings[2] +
                     "? Review the characters and payload in the output pane. " +
-                    "On a public dashboard, shared roster, progression, recipes, and market reports are visible to visitors.",
+                    "On a public dashboard, shared roster, progression, recipes, and market reports are visible to visitors." +
+                    location,
                     "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
                 var protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(token.Text.Trim()), null,
@@ -317,7 +319,7 @@ sealed class CompanionWindow : Form
     async Task RevokeGuildData()
     {
         if (busy) return;
-        var selected = categories.Where(box => box.Checked).Select(box => box.Text.ToLowerInvariant()).ToArray();
+        var selected = GuildCategories();
         if (selected.Length == 0) { Append("Select the guild categories to revoke."); return; }
         SetBusy(true, false);
         try
@@ -424,6 +426,13 @@ sealed class CompanionWindow : Form
             .ToArray();
     }
 
+    void RestoreGuildCategories(string[] saved)
+    {
+        foreach (var choice in categories)
+            choice.Checked = saved.Contains(choice.Text.ToLowerInvariant());
+        hostedTravel.Checked = saved.Contains("travel");
+    }
+
     sealed class LocalProfile
     {
         public string Folder { get; set; }
@@ -433,7 +442,7 @@ sealed class CompanionWindow : Form
         public bool Resume { get; set; }
     }
 
-    static CheckBox Category(string name) { return new CheckBox { Text = name, AutoSize = true }; }
+    static CheckBox Category(string name) { return new CheckBox { Text = name, AutoSize = true, Checked = true }; }
 
     void RestoreWindow()
     {

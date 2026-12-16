@@ -68,7 +68,7 @@ The Windows .NET companion polls immediately, then once per minute. Each invocat
 
 ### Windows desktop app
 
-Guild members can use **Download Windows companion** on the hosted dashboard. The separate x64 installer adds a Start menu shortcut and can start the companion at Windows sign-in. The first run still lets each member choose their WoW folder, token and sharing categories. For a signed-in member with saved settings, the automatic launch opens in the tray. Build the installer on Windows with `companion/desktop/Build-Installer.ps1`.
+Guild members can use **Download Windows companion** on the hosted dashboard. The separate x64 installer adds a Start menu shortcut and can start the companion at Windows sign-in. All categories are selected for a new profile. Members can change the selection and must preview and confirm it before the first upload. Existing profiles retain their saved selection. For a signed-in member with saved settings, the automatic launch opens in the tray. Build the installer on Windows with `companion/desktop/Build-Installer.ps1`.
 
 Push a `companion-vX.Y.Z` tag to build and publish a new Windows installer as the latest GitHub release. Manually running **Windows companion release** builds and tests the installer without publishing. The dashboard links to the latest GitHub installer. WoW addon tags use `vX.Y.Z` and trigger the separate CurseForge workflow.
 
@@ -217,7 +217,7 @@ In a gear comparison, select **Estimate reagent cost** when there is a learned r
 
 Local travel is on by default. The addon records a waypoint about once a minute and on zone changes, with map ID and coordinates to two decimal places when available. It keeps up to 1,001 recent points, and the inventory API returns points from the past seven days. WoW writes the trail on normal logout or reload.
 
-Map art uses the Forever client's tile IDs and the same public Warcraft DB image service as item icons. The browser requests tile IDs only. A coordinate grid remains available when art cannot load. Exact travel stays local unless you explicitly turn on **Share exact travel with guild** before starting guild sync. Use **/fpool travel off** to stop taking new points, or select Travel and revoke the shared category to remove the previously synced trail.
+Map art uses the Forever client's tile IDs and the same public Warcraft DB image service as item icons. The browser requests tile IDs only. A coordinate grid remains available when art cannot load. **Share exact travel with guild** is preselected for a new companion profile. Uncheck it before confirming guild sync to keep new waypoints local. Use **/fpool travel off** to stop taking new points, or select exact travel and revoke the category to remove the previously synced trail.
 
 New captures include the explored map tiles and available landmarks for the captured zone. Older zones get these layers the next time that character visits and captures them.
 

@@ -28,6 +28,25 @@ try {
     if (!$icon) { throw 'The installed companion has no executable icon.' }
     $icon.Dispose()
 
+    $windowType = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app)).GetType('CompanionWindow', $true)
+    $instanceFlags = [Reflection.BindingFlags]'NonPublic, Instance'
+    $window = $windowType.GetConstructor($instanceFlags, $null, [type[]]@([bool]), $null).Invoke([object[]]@($false))
+    try {
+        $guildCategories = $windowType.GetMethod('GuildCategories', $instanceFlags)
+        $categories = $guildCategories.Invoke($window, $null)
+        $expected = 'bags,bank,gold,xp,professions,equipment,reputations,quests,recipes,market,auction,presence,travel'
+        if (($categories -join ',') -ne $expected) { throw 'A new profile must preselect every category, including exact travel.' }
+        $saved = [object[]]::new(1)
+        $saved[0] = [string[]]@('xp', 'presence')
+        $windowType.GetMethod('RestoreGuildCategories', $instanceFlags).Invoke($window, $saved)
+        if (($guildCategories.Invoke($window, $null) -join ',') -ne 'xp,presence') {
+            throw 'The companion replaced saved category choices with defaults.'
+        }
+    }
+    finally {
+        $window.Dispose()
+    }
+
     $before = (Get-FileHash -LiteralPath $app).Hash
     $again = $installFiles.Invoke($null, [object[]]@($root))
     if ($again -ne $app -or (Get-FileHash -LiteralPath $again).Hash -ne $before -or
@@ -41,7 +60,7 @@ try {
     }
     $setStartup.Invoke($null, [object[]]@($registry, $app, $false))
     if ($null -ne $registry.GetValue('Forever Pool Companion')) { throw 'Startup opt-out left an entry.' }
-    Write-Output 'PASS installer payload, icon, reinstall, startup registration and opt-out'
+    Write-Output 'PASS installer payload, icon, category defaults, saved choices, reinstall and startup opt-out'
 }
 finally {
     $registry.Dispose()
