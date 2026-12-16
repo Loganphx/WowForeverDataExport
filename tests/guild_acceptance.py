@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import time
@@ -71,7 +70,8 @@ if args.verify_persisted:
 with tempfile.TemporaryDirectory() as folder:
     target = Path(folder) / "_forever_/WTF/Account/Sample/US PvP/Fixture/SavedVariables/ForeverPool.lua"
     target.parent.mkdir(parents=True)
-    shutil.copyfile(root / "fixtures/savedvariables-market.lua", target)
+    target.write_text((root / "fixtures/savedvariables-market.lua").read_text(encoding="utf-8")
+                      + '\nForeverPoolLoot = { [100] = { ["kills"] = 1 } }\n', encoding="utf-8")
     env = dict(os.environ, FOREVER_POOL_TOKEN=alice)
     preview = subprocess.check_output(engine + ["guild-preview", folder, guild, args.url, "bags", "market"], env=env)
     document = json.loads(preview)

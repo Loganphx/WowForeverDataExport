@@ -30,3 +30,28 @@ foreach (var (left, top) in new[] { (324, 192), (189, 137), (0, 0) })
 }
 
 Console.WriteLine("PASS compact relay decoding at the corner and at dragged offsets");
+
+const string export = """ForeverPoolExport = { ["name"] = "Fixture", ["version"] = 1 }""";
+const string loot = """ForeverPoolLoot = { [10] = { ["kills"] = 1, ["items"] = {} } }""";
+foreach (var contents in new[] { export, export + "\n" + loot, loot + "\n" + export })
+    if (new SavedVariables(contents).Read(allowLootTable: true)?["name"] is not "Fixture")
+        throw new InvalidOperationException("Could not read the export alongside the loot table.");
+
+Reject(export + "\n" + loot, false);
+Reject(export + "\n" + loot + "\n" + loot, true);
+Reject(export + "\nForeverPoolLoot = GetOtherData()", true);
+Reject(export + "\nUnrelated = {}", true);
+Console.WriteLine("PASS disk exports tolerate only the expected separate loot table");
+
+static void Reject(string contents, bool allowLootTable)
+{
+    try
+    {
+        new SavedVariables(contents).Read(allowLootTable);
+    }
+    catch (FormatException)
+    {
+        return;
+    }
+    throw new InvalidOperationException("Unexpected SavedVariables content was accepted.");
+}

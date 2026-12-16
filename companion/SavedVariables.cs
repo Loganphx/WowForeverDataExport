@@ -10,12 +10,14 @@ sealed class SavedVariables(string text)
     int position;
     string? current;
 
-    public Dictionary<object, object?>? Read()
+    public Dictionary<object, object?>? Read(bool allowLootTable = false)
     {
         Advance();
+        if (allowLootTable && current == "ForeverPoolLoot") ReadLootTable();
         Expect("ForeverPoolExport");
         Expect("=");
         var value = Value(0);
+        if (allowLootTable && current == "ForeverPoolLoot") ReadLootTable();
         if (current is not null) throw new FormatException("Extra SavedVariables content.");
         return value switch
         {
@@ -23,6 +25,18 @@ sealed class SavedVariables(string text)
             Dictionary<object, object?> table => table,
             _ => throw new FormatException("Expected an export table.")
         };
+    }
+
+    bool readLoot;
+
+    void ReadLootTable()
+    {
+        if (readLoot) throw new FormatException("Duplicate loot table in SavedVariables.");
+        readLoot = true;
+        Expect("ForeverPoolLoot");
+        Expect("=");
+        if (Value(0) is not (null or Dictionary<object, object?>))
+            throw new FormatException("Expected a loot table.");
     }
 
     object? Value(int depth)

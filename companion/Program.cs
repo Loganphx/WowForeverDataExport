@@ -536,7 +536,7 @@ static Dictionary<object, object?>? ReadExport(string path)
     using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     if (source.Length > 8 * 1024 * 1024) throw new FormatException("SavedVariables exceeds 8 MB.");
     using var reader = new StreamReader(source);
-    return new SavedVariables(reader.ReadToEnd()).Read();
+    return new SavedVariables(reader.ReadToEnd()).Read(allowLootTable: true);
 }
 
 static Dictionary<object, object?> Table(object? value) =>
