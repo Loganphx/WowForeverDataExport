@@ -17,7 +17,7 @@ if ($GuildOnly) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 
-$icon = Join-Path $PSScriptRoot 'ForeverPool.ico'
+$icon = Join-Path (Split-Path -Parent $companion) 'api/wwwroot/favicon.ico'
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "/win32icon:$icon" "/out:$output\Forever Pool Companion.exe" (Join-Path $PSScriptRoot 'CompanionWindow.cs')
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 

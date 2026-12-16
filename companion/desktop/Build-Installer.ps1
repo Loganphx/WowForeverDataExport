@@ -17,7 +17,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $settings = Join-Path $stage 'dashboard-url.txt'
 [IO.File]::WriteAllText($settings, $Dashboard.GetLeftPart([System.UriPartial]::Authority))
 $compiler = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$icon = Join-Path $PSScriptRoot 'ForeverPool.ico'
+$icon = Join-Path $PSScriptRoot '../../api/wwwroot/favicon.ico'
 $installer = Join-Path $output.FullName 'ForeverPool-Companion-Setup.exe'
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:Microsoft.CSharp.dll "/win32icon:$icon" "/resource:$stage\Forever Pool Companion.exe,ForeverPool.App" "/resource:$stage\engine\Companion.exe,ForeverPool.Engine" "/resource:$settings,ForeverPool.Dashboard" "/out:$installer" (Join-Path $PSScriptRoot 'Installer.cs')
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
