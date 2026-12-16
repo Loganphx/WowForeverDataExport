@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
@@ -31,7 +32,7 @@ sealed class CompanionWindow : Form
     readonly Button stop = new Button { Text = "Stop sync", AutoSize = true, Enabled = false };
     readonly TableLayoutPanel settings = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Top };
     readonly FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
-    readonly NotifyIcon tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Forever Pool Companion" };
+    readonly NotifyIcon tray = new NotifyIcon { Text = "Forever Pool Companion" };
     readonly string portableEngine = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine", "Companion.exe");
     readonly bool hostedOnly = !File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "local-api", "ForeverPool.dll"));
     readonly string engine = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Companion.dll");
@@ -48,17 +49,25 @@ sealed class CompanionWindow : Form
     bool quitting;
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new CompanionWindow());
+        var atSignIn = args.Contains("--startup", StringComparer.Ordinal);
+        bool first;
+        using (var instance = new Mutex(true, @"Local\ForeverPoolCompanion", out first))
+        {
+            if (first) Application.Run(new CompanionWindow(atSignIn));
+            else if (!atSignIn) MessageBox.Show("Forever Pool is already running. Look for it in the Windows notification area.",
+                "Forever Pool Companion", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
-    CompanionWindow()
+    CompanionWindow(bool atSignIn)
     {
         Text = "Forever Pool Companion";
-        Icon = SystemIcons.Application;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+        tray.Icon = Icon;
         ClientSize = new Size(820, 530);
         MinimumSize = new Size(665, 450);
         StartPosition = FormStartPosition.CenterScreen;
@@ -161,7 +170,11 @@ sealed class CompanionWindow : Form
         actions.Controls.Add(stop);
         output.Dock = DockStyle.Fill;
         output.Font = new Font(FontFamily.GenericMonospace, 9);
-        if (hostedOnly) server.Clear();
+        if (hostedOnly)
+        {
+            var bundledAddress = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dashboard-url.txt");
+            server.Text = File.Exists(bundledAddress) ? File.ReadAllText(bundledAddress).Trim() : "";
+        }
         output.Text = (hostedOnly
             ? "Enter your guild dashboard URL and invite token. Choose your WoW folder and click Start guild sync."
             : "Choose Auto sync all for this PC, or enter the hosted dashboard address and invite token for guild sync.")
@@ -186,6 +199,7 @@ sealed class CompanionWindow : Form
         };
         Shown += async delegate
         {
+            if (atSignIn && File.Exists(guildProfilePath)) WindowState = FormWindowState.Minimized;
             if (!await RestoreGuildProfile() && !hostedOnly) await RestoreLocalProfile();
         };
         FormClosing += delegate

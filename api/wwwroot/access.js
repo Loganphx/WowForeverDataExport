@@ -10,6 +10,8 @@ async function configureDashboard() {
         const response = await fetch('/api/dashboard');
         if (!response.ok) return;
         const configuration = await response.json();
+        if (configuration.publicGuild === 'Stood In Fire')
+            document.querySelector('#companion-download').hidden = false;
         if (configuration.publicGuild && connection.elements.guild.value === configuration.publicGuild) {
             const token = connection.elements.token;
             token.required = false;

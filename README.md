@@ -68,6 +68,8 @@ The Windows .NET companion polls immediately, then once per minute. Each invocat
 
 ### Windows desktop app
 
+Guild members can use **Download Windows companion** on the hosted dashboard. The separate x64 installer adds a Start menu shortcut and can start the companion at Windows sign-in. The first run still lets each member choose their WoW folder, token and sharing categories. For a signed-in member with saved settings, the automatic launch opens in the tray. Build the installer on Windows with `companion/desktop/Build-Installer.ps1`.
+
 Double-click **Forever Pool Companion.exe** in [companion/desktop/bin/full-guild-roster](companion/desktop/bin/full-guild-roster). Keep the executable and its bundled files together. Use **Auto sync all** for local use without API or token setup.
 
 1. Use the suggested WoW folder or browse to **World of Warcraft** or **_forever_**.

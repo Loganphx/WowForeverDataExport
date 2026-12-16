@@ -17,6 +17,7 @@ if ($GuildOnly) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "/out:$output\Forever Pool Companion.exe" (Join-Path $PSScriptRoot 'CompanionWindow.cs')
+$icon = Join-Path $PSScriptRoot 'ForeverPool.ico'
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "/win32icon:$icon" "/out:$output\Forever Pool Companion.exe" (Join-Path $PSScriptRoot 'CompanionWindow.cs')
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
