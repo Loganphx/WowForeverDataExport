@@ -40,6 +40,7 @@ function renderCharacterSection(card, section, render) {
 
 const characterEquipment = document.querySelector('#character-equipment');
 let armoryImage = document.querySelector('#armory-render');
+let croppedArmoryImage;
 const armoryLink = document.querySelector('#armory-link');
 const armoryStatus = document.querySelector('#armory-status');
 let armoryRequest;
@@ -49,6 +50,8 @@ function clearArmoryAppearance() {
     armoryRequest = undefined;
     characterEquipment.hidden = true;
     armoryImage.hidden = armoryLink.hidden = true;
+    croppedArmoryImage?.remove();
+    croppedArmoryImage = undefined;
     armoryImage.removeAttribute('src');
     armoryLink.removeAttribute('href');
 }
@@ -76,18 +79,62 @@ async function showArmoryAppearance(name) {
         armoryImage.replaceWith(image);
         armoryImage = image;
         image.alt = name + ' in Blizzard Armory';
+        image.crossOrigin = 'anonymous';
         image.onload = () => {
             if (signal.aborted) return;
-            image.hidden = false;
+            croppedArmoryImage = cropArmoryImage(image);
+            if (croppedArmoryImage) image.after(croppedArmoryImage);
+            else image.hidden = false;
             armoryStatus.hidden = true;
         };
         image.onerror = () => {
-            if (!signal.aborted) armoryStatus.textContent = unavailable;
+            if (signal.aborted) return;
+            if (image.crossOrigin) {
+                image.removeAttribute('crossorigin');
+                image.src = appearance.image;
+            } else armoryStatus.textContent = unavailable;
         };
         image.src = appearance.image;
     } catch {
         if (!signal.aborted) armoryStatus.textContent = unavailable;
     }
+}
+
+function cropArmoryImage(image) {
+    if (!image.naturalWidth || !image.naturalHeight || !image.crossOrigin) return;
+    const scale = Math.min(1, 768 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    context.drawImage(image, 0, 0, width, height);
+    let pixels;
+    try {
+        pixels = context.getImageData(0, 0, width, height).data;
+    } catch {
+        return;
+    }
+    let left = width, top = height, right = 0, bottom = 0;
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            if (pixels[(y * width + x) * 4 + 3] === 0) continue;
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x + 1);
+            bottom = Math.max(bottom, y + 1);
+        }
+    }
+    if (right <= left || bottom <= top) return;
+    canvas.width = right - left;
+    canvas.height = bottom - top;
+    context.drawImage(image, left * image.naturalWidth / width, top * image.naturalHeight / height,
+        canvas.width * image.naturalWidth / width, canvas.height * image.naturalHeight / height,
+        0, 0, canvas.width, canvas.height);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', image.alt);
+    return canvas;
 }
 
 function progressMeter(label, value, maximum) {

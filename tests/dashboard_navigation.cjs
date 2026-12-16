@@ -118,3 +118,27 @@ test('an Armory selection ignores old lookups and image events', async () => {
     assert.equal(secondImage.src, undefined);
     assert.equal(elements.get('#armory-link').href, undefined);
 });
+
+test('the render trims transparent space while keeping the whole character', () => {
+    const pixels = new Uint8ClampedArray(8 * 10 * 4);
+    pixels[(2 * 8 + 3) * 4 + 3] = 255;
+    pixels[(8 * 8 + 5) * 4 + 3] = 255;
+    const draws = [];
+    const drawingContext = {
+        drawImage(_, ...coordinates) { draws.push(coordinates); },
+        getImageData() { return { data: pixels }; }
+    };
+    const canvas = {
+        getContext() { return drawingContext; },
+        setAttribute(name, value) { this[name] = value; }
+    };
+    const context = vm.createContext({
+        document: { querySelector() {}, createElement: () => canvas },
+        image: { naturalWidth: 8, naturalHeight: 10, crossOrigin: 'anonymous', alt: 'Test character' }
+    });
+    vm.runInContext(fs.readFileSync(path.join(assets, 'character-report.js'), 'utf8'), context);
+    assert.equal(vm.runInContext('cropArmoryImage(image)', context), canvas);
+    assert.deepEqual([canvas.width, canvas.height], [3, 7]);
+    assert.deepEqual(draws[1], [3, 2, 3, 7, 0, 0, 3, 7]);
+    assert.equal(canvas['aria-label'], 'Test character');
+});
