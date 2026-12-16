@@ -321,8 +321,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
 
     using var screenStop = new CancellationTokenSource();
     var screen = new LiveScreen();
-    var liveCategories = remote is null ? selected : selected.Where(category =>
-        category is "presence" or "xp" or "equipment" or "professions" or "quests" or "recipes").ToHashSet();
+    var liveCategories = selected.Where(category => category is "presence" or "travel").ToHashSet();
     var watch = liveCategories.Count > 0 ? screen.Watch(screenStop.Token) : Task.CompletedTask;
     var live = new Dictionary<(string Guid, string Category), Dictionary<object, object?>>();
     var identities = new Dictionary<string, (string Name, string Realm)>(StringComparer.Ordinal);

@@ -82,9 +82,9 @@ Local auto mode starts its own private dashboard on 127.0.0.1:5089 and stores da
 
 ### In-session local updates
 
-With the live-snapshots Windows companion running **Auto sync all**, use **/fpool live on** once on the character. A small data panel appears in the top-left of WoW while sending observations. The setting is saved on normal logout or UI reload. Use **/fpool live off** to stop it.
+With the live-snapshots Windows companion running **Auto sync all**, use **/fpool live on** once on the character. A compact data panel appears in the bottom-right of WoW while sending observations. Open **/fpool** and select **Move relay** to drag it into a gap near that corner. The position is saved on normal logout or UI reload. Use **/fpool live off** to stop it. Update the Windows companion before loading the moved relay.
 
-The companion reads the panel while WoW is foreground and applies the selected categories to the local dashboard. Bag, gold, gear, XP, reputation and quest events trigger captures. Other updates use the regular minute capture or the relevant game window. Visit the bank and open a profession window to observe those sections. The recipe list reflects the recipes exposed by that window, including its filters. Market carries the Mastercraft and TSM observations the addon can already read. Location keeps its own waypoint cadence. The character view refreshes automatically while idle. Search uses the latest observations each time you run it.
+While WoW is in the foreground, the companion reads the panel for selected Guild Presence and Travel observations. The other categories use SavedVariables. Bag, gold, gear, XP, reputation and quest events trigger local captures. Visit the bank and open a profession window to observe those sections. The recipe list reflects the recipes exposed by that window, including its filters. Market carries the Mastercraft and TSM observations the addon can already read. The character view refreshes automatically while idle. Search uses the latest observations each time you run it.
 
 Only decoded fields go to the local API. SavedVariables provide the fallback when the game is minimized, another window is foreground, or a frame is missed. Hosted guild sync continues to use the saved exports and selected sharing categories.
 
@@ -195,7 +195,7 @@ Use **Auction price history** to look up an item by name or ID, or click **Histo
 
 The **Presence** export also includes the full observed guild roster, including offline characters. The dashboard shows each character's name, level, class, and status at the roster check. Unavailable level or class values are shown as unknown. Existing presence-only snapshots still show online names and activity until an updated addon shares a full roster.
 
-The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. Click **Turn live on** in the Forever Pool panel to sync while WoW is in the foreground. Hosted in-session sync supports the selected **Presence**, **XP**, **Equipment**, **Professions**, **Quests**, and **Recipes** categories for characters the companion recognizes from SavedVariables. Open each crafting window to observe its learned recipes. The dashboard checks for roster changes every 10 seconds while visible. It shows the last observed and synced times and the previous 24 hours of observed logons and logoffs. It uses the first roster as a baseline and skips transitions across incomplete rosters or gaps. SavedVariables still provide updates after reload or normal logout.
+The addon reads the in-game guild roster while a reporting character is logged in. **Activity → Guild online** shows the last observed online count and latest change. Hover over that row for names. Click **Turn live on** in the Forever Pool panel to sync **Presence** and, when selected, **Travel** while WoW is in the foreground. The companion recognizes hosted characters from SavedVariables. The dashboard checks for roster changes every 10 seconds while visible. It shows the last observed and synced times and the previous 24 hours of observed logons and logoffs. It uses the first roster as a baseline and skips transitions across incomplete rosters or gaps. SavedVariables provide the other categories after reload or normal logout.
 
 ### Forever Pool auction scans
 
@@ -215,7 +215,7 @@ In a gear comparison, select **Estimate reagent cost** when there is a learned r
 
 ### Travel map
 
-Local travel is on by default. The addon records a waypoint about once a minute and on zone changes, with map ID and coordinates to two decimal places when available. It keeps up to 1,001 recent points, and the inventory API returns points from the past seven days. WoW writes the trail on normal logout or reload.
+Local travel is on by default. The addon records a waypoint about once a minute and on zone changes, with map ID and coordinates to two decimal places when available. The live relay sends recent waypoints without map artwork. The API merges new points into previous observations and returns up to 1,001 points from the past seven days. In **Characters**, the reporting member can see their character's Location card using their upload token. WoW writes the full local trail on normal logout or reload.
 
 Map art uses the Forever client's tile IDs and the same public Warcraft DB image service as item icons. The browser requests tile IDs only. A coordinate grid remains available when art cannot load. **Share exact travel with guild** is preselected for a new companion profile. Uncheck it before confirming guild sync to keep new waypoints local. Use **/fpool travel off** to stop taking new points, or select exact travel and revoke the category to remove the previously synced trail.
 

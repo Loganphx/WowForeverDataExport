@@ -326,6 +326,8 @@ characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snap
             var observation = new Observation(section.ObservedAt, now, section.Data.Clone());
             if (category == "market") MarketContract.RecordHistory(state, observation);
             if (category == "auction") observation = AuctionContract.Record(state, observation, previous);
+            if (category == "travel" && previous is not null)
+                observation = observation with { Data = ReportContract.MergeTravel(previous.Data, observation.Data, now) };
             state.Sections[category] = observation;
             accepted.Add(category);
         }
@@ -380,7 +382,7 @@ api.MapGet("/inventory/{id}", async (HttpContext http, string guild, string id, 
     var member = http.Items[typeof(Member)] as Member;
     var ownCharacter = member?.Id == character.Owner;
     var categories = progression == true || member is null || (!ownCharacter && http.Items.ContainsKey(typeof(UploadToken)))
-        ? ownCharacter ? new[] { "equipment", "xp", "professions", "recipes", "quests" }
+        ? ownCharacter ? new[] { "equipment", "xp", "professions", "recipes", "quests", "travel" }
             : new[] { "xp", "professions", "recipes", "quests" }
         : ReportCategories.Character;
     return await store.Access(character, false, state => Results.Ok(new

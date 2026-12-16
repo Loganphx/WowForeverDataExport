@@ -3,6 +3,8 @@ local columns, rows = 48, 24
 local payloadSize = columns * (rows - 1) - 14
 local maxBytes = 2 * 1024 * 1024
 local panel, timer, cells
+local moveLabel, moving
+local cellPixels, searchWidth, searchHeight = 2, 420, 240
 local pending, current = {}, nil
 local sequence = math.random(1, 2000000000)
 
@@ -42,9 +44,18 @@ end
 
 local function encode(export, category)
     local parts = {"ForeverPoolExport = "}
+    local observation = export[category]
+    if category == "travel" then
+        local points = {}
+        for index = math.max(1, #observation.data - 15), #observation.data do
+            local point = observation.data[index]
+            points[#points + 1] = { mapId = point.mapId, at = point.at, zone = point.zone, x = point.x, y = point.y }
+        end
+        observation = { observedAtUnix = observation.observedAtUnix, data = points }
+    end
     serialize({
         version = 1, guid = export.guid, name = export.name, realm = export.realm,
-        [category] = export[category]
+        [category] = observation
     }, parts)
     local text = table.concat(parts)
     if #text > maxBytes then return end
@@ -66,11 +77,37 @@ local function bytes(value, count)
     return table.concat(parts)
 end
 
+local function placePanel(dragged)
+    local screenWidth, screenHeight = GetPhysicalScreenSize()
+    local width, height = UIParent:GetSize()
+    if screenWidth <= 0 or screenHeight <= 0 or width <= 0 or height <= 0 then return end
+    local unitX, unitY = width / screenWidth, height / screenHeight
+    local export = ForeverPoolExport
+    local x = export and export.liveRight or 12
+    local y = export and export.liveBottom or 12
+    if dragged then
+        x = (UIParent:GetRight() - panel:GetRight()) / unitX
+        y = (panel:GetBottom() - UIParent:GetBottom()) / unitY
+    end
+    x = math.max(0, math.min(math.min(screenWidth, searchWidth) - columns * cellPixels, math.floor(x + 0.5)))
+    y = math.max(0, math.min(math.min(screenHeight, searchHeight) - rows * cellPixels, math.floor(y + 0.5)))
+    if dragged and export then export.liveRight, export.liveBottom = x, y end
+    local cellWidth, cellHeight = unitX * cellPixels, unitY * cellPixels
+    panel:ClearAllPoints()
+    panel:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -x * unitX, y * unitY)
+    panel:SetSize(columns * cellWidth, rows * cellHeight)
+    for index, cell in ipairs(cells) do
+        local column, row = (index - 1) % columns, math.floor((index - 1) / columns) + 1
+        cell:ClearAllPoints()
+        cell:SetSize(cellWidth, cellHeight)
+        cell:SetPoint("TOPLEFT", panel, "TOPLEFT", column * cellWidth, -row * cellHeight)
+    end
+end
+
 local function draw()
+    if moving then return end
     if not current then
-        for _, message in pairs(pending) do
-            if not current or #message.text < #current.text then current = message end
-        end
+        current = pending.presence or pending.travel
         if not current then panel:Hide(); return end
         pending[current.category] = nil
     end
@@ -80,7 +117,8 @@ local function draw()
     local packet = bytes(message.id, 4) .. bytes(message.page, 2) ..
         bytes(math.ceil(#message.text / payloadSize), 2) .. bytes(#chunk, 2) ..
         bytes(message.checksum, 4) .. chunk
-    for index, cell in ipairs(cells) do
+    for index = 1, #cells - columns do
+        local cell = cells[index + columns]
         local value = packet:byte(index) or 0
         cell:SetColorTexture(math.floor(value / 16) / 15, (value % 16) / 15, 0.4, 1)
     end
@@ -89,43 +127,91 @@ local function draw()
     if first + #chunk > #message.text then current = nil end
 end
 
+local function finishMove()
+    moving = nil
+    moveLabel:Hide()
+    panel.moveBackground:Hide()
+    panel:EnableMouse(false)
+    panel:Hide()
+end
+
 function addon.setLiveExport(enabled)
     if not enabled then
         if timer then timer:Cancel(); timer = nil end
-        if panel then panel:Hide() end
+        if panel then
+            if moving then panel:StopMovingOrSizing() end
+            finishMove()
+        end
         pending, current = {}, nil
         return
     end
     if timer then return end
     if not panel then
         panel = CreateFrame("Frame", nil, UIParent)
-        panel:SetPoint("TOPLEFT")
         panel:SetFrameStrata("TOOLTIP")
         panel:SetFrameLevel(20)
-        panel:SetSize(columns * 4, rows * 4)
+        panel:SetMovable(true)
+        panel:SetClampedToScreen(true)
+        panel:EnableMouse(false)
+        panel:RegisterForDrag("LeftButton")
+        panel:SetScript("OnDragStart", function(self)
+            if moving then self:StartMoving() end
+        end)
+        panel:SetScript("OnDragStop", function(self)
+            if not moving then return end
+            self:StopMovingOrSizing()
+            placePanel(true)
+            finishMove()
+        end)
+        for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+            pcall(panel.RegisterEvent, panel, event)
+        end
+        panel:SetScript("OnEvent", function()
+            if not moving then placePanel(false) end
+        end)
         panel:Hide()
         cells = {}
         for row = 1, rows do
             for column = 1, columns do
                 local cell = panel:CreateTexture(nil, "ARTWORK")
-                cell:SetSize(4, 4)
-                cell:SetPoint("TOPLEFT", panel, "TOPLEFT", (column - 1) * 4, -(row - 1) * 4)
+                cells[#cells + 1] = cell
                 if row == 1 then
                     local shade = column % 2
                     cell:SetColorTexture(shade, shade, shade, 1)
-                else
-                    cells[#cells + 1] = cell
                 end
             end
         end
+        local background = panel:CreateTexture(nil, "OVERLAY")
+        background:SetColorTexture(0.18, 0.11, 0.05, 0.97)
+        background:SetAllPoints()
+        moveLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        moveLabel:SetPoint("CENTER")
+        moveLabel:SetText("Drag relay")
+        moveLabel:Hide()
+        background:Hide()
+        panel.moveBackground = background
     end
+    placePanel(false)
     timer = C_Timer.NewTicker(0.22, draw)
+end
+
+function addon.moveLiveRelay()
+    if not timer then return end
+    if moving then
+        finishMove()
+        return
+    end
+    moving = true
+    panel:EnableMouse(true)
+    panel.moveBackground:Show()
+    moveLabel:Show()
+    panel:Show()
 end
 
 function addon.publishLive(export, categories)
     if not timer then return end
     for _, category in ipairs(categories) do
-        if export[category] then
+        if (category == "presence" or (category == "travel" and not export.travelDisabled)) and export[category] then
             local ok, message = pcall(encode, export, category)
             if ok and message then pending[category] = message end
         end
@@ -135,5 +221,5 @@ end
 function addon.dropLiveTravel()
     pending.travel = nil
     if current and current.category == "travel" then current = nil end
-    if panel then panel:Hide() end
+    if panel and not moving then panel:Hide() end
 end

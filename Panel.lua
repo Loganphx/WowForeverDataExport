@@ -1,6 +1,6 @@
 local _, addon = ...
 
-local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus, liveButton
+local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus, liveButton, moveRelayButton
 local auctionControls, auctionScanButton, auctionScanStatus
 local selected = 1
 local palette = {
@@ -124,6 +124,7 @@ function addon.refreshPanel()
     status:SetTextColor(unpack(automatic and palette.positive or palette.muted))
     autoButton.caption:SetText(automatic and "Pause auto capture" or "Resume auto capture")
     liveButton.caption:SetText(export.liveEnabled and "Turn live off" or "Turn live on")
+    if relay then moveRelayButton:Enable() else moveRelayButton:Disable() end
     renderScanControls(scanButton, scanStatus, "Scan auction house")
 
     for index, tab in ipairs(tabs) do
@@ -230,6 +231,8 @@ local function buildPanel()
 
     status = label(panel, "GameFontHighlightSmall", palette.positive)
     status:SetPoint("TOPLEFT", 16, -282)
+    moveRelayButton = button(panel, "Move relay", 110, addon.moveLiveRelay)
+    moveRelayButton:SetPoint("TOPRIGHT", -16, -275)
     scanStatus = label(panel, "GameFontHighlightSmall", palette.gold)
     scanStatus:SetPoint("TOPLEFT", 16, -305)
     scanStatus:SetPoint("TOPRIGHT", -16, -305)

@@ -7,6 +7,7 @@ using System.Text;
 sealed class LiveScreen
 {
     const int Columns = 48, Rows = 24, Header = 14;
+    const int CompactPitch = 2, SearchWidth = 420, SearchHeight = 240;
     const int ChunkSize = Columns * (Rows - 1) - Header;
     const int MaxBytes = 2 * 1024 * 1024;
     readonly Dictionary<uint, Assembly> receiving = new();
@@ -104,8 +105,11 @@ sealed class LiveScreen
             if (screen == 0) return null;
             try
             {
-                var packet = Snapshot(screen, origin, Math.Min(bounds.Right, Columns * 16),
-                    Math.Min(bounds.Bottom, Rows * 16));
+                var width = Math.Min(bounds.Right, SearchWidth);
+                var height = Math.Min(bounds.Bottom, SearchHeight);
+                var corner = new Point { X = origin.X + bounds.Right - width, Y = origin.Y + bounds.Bottom - height };
+                var packet = CompactSnapshot(screen, corner, width, height) ??
+                    Snapshot(screen, origin, Math.Min(bounds.Right, Columns * 16), Math.Min(bounds.Bottom, Rows * 16));
                 return GetForegroundWindow() == window ? packet : null;
             }
             finally { ReleaseDC(0, screen); }
@@ -114,6 +118,69 @@ sealed class LiveScreen
         {
             if (previous != 0) SetThreadDpiAwarenessContext(previous);
         }
+    }
+
+    static byte[]? CompactSnapshot(nint screen, Point origin, int width, int height)
+    {
+        if (width < Columns * CompactPitch || height < Rows * CompactPitch) return null;
+        var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
+        var bitmap = CreateDIBSection(screen, ref info, 0, out var pixels, 0, 0);
+        if (bitmap == 0) return null;
+        var buffer = CreateCompatibleDC(screen);
+        var previous = buffer == 0 ? 0 : SelectObject(buffer, bitmap);
+        try
+        {
+            if (pixels == 0 || previous == 0 ||
+                !BitBlt(buffer, 0, 0, width, height, screen, origin.X, origin.Y, 0x00CC0020)) return null;
+            if (!GdiFlush()) return null;
+            var colors = new int[width * height];
+            Marshal.Copy(pixels, colors, 0, colors.Length);
+            return SampleCompact(colors, width, height);
+        }
+        finally
+        {
+            if (previous != 0) SelectObject(buffer, previous);
+            if (buffer != 0) DeleteDC(buffer);
+            DeleteObject(bitmap);
+        }
+    }
+
+    internal static byte[]? SampleCompact(int[] colors, int width, int height)
+    {
+        for (var y = height - Rows * CompactPitch + 1; y >= 0; y--)
+        {
+            var row = y * width;
+            for (var x = width - Columns * CompactPitch + 1; x >= 0; x--)
+            {
+                if (!Marker(colors[row + x], true) || !Marker(colors[row + x + CompactPitch], false))
+                    continue;
+                var matches = true;
+                for (var column = 2; column < Columns && matches; column++)
+                    matches = Marker(colors[row + x + column * CompactPitch], column % 2 == 0);
+                if (!matches) continue;
+
+                var packet = new byte[Columns * (Rows - 1)];
+                var valid = true;
+                for (var i = 0; i < packet.Length; i++)
+                {
+                    var color = colors[(y + (i / Columns + 1) * CompactPitch) * width + x + i % Columns * CompactPitch];
+                    if (Math.Abs((color & 255) - 102) > 8) { valid = false; break; }
+                    var red = ((color >> 16 & 255) + 8) / 17;
+                    var green = ((color >> 8 & 255) + 8) / 17;
+                    packet[i] = (byte)(red * 16 + green);
+                }
+                if (valid) return packet;
+            }
+        }
+        return null;
+    }
+
+    static bool Marker(int color, bool white)
+    {
+        var red = color >> 16 & 255;
+        var green = color >> 8 & 255;
+        var blue = color & 255;
+        return white ? Math.Min(red, Math.Min(green, blue)) >= 238 : Math.Max(red, Math.Max(green, blue)) <= 17;
     }
 
     static byte[]? Snapshot(nint screen, Point origin, int width, int height)
@@ -180,6 +247,15 @@ sealed class LiveScreen
     struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)]
     struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct BitmapInfo
+    {
+        public int Size, Width, Height;
+        public ushort Planes, BitCount;
+        public uint Compression, SizeImage;
+        public int PixelsPerMeterX, PixelsPerMeterY;
+        public uint ColorsUsed, ColorsImportant;
+    }
 
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out int process);
@@ -191,6 +267,9 @@ sealed class LiveScreen
     [DllImport("gdi32.dll")] static extern int GetPixel(nint dc, int x, int y);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleBitmap(nint dc, int width, int height);
+    [DllImport("gdi32.dll")] static extern nint CreateDIBSection(nint dc, ref BitmapInfo info, uint usage, out nint bits,
+        nint section, uint offset);
+    [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("gdi32.dll")] static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);

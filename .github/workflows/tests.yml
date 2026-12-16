@@ -46,6 +46,8 @@ jobs:
           lua5.1 tests/auction_button.lua
           lua5.1 tests/presence.lua
           lua5.1 tests/loot.lua
+          lua5.1 tests/live_position.lua
+          dotnet run --project tests/relay/RelayTest.csproj
       - name: Run fixture, report, MCP, and guild acceptance tests
         env:
           FOREVER_POOL_TEST_POSTGRES: 'Host=127.0.0.1;Port=5432;Database=pool;Username=pool;Password=fixture-only'

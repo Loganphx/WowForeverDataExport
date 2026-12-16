@@ -2,7 +2,8 @@ const reportSections = [
     ['xp', 'Experience', renderExperience],
     ['professions', 'Professions', renderProfessions],
     ['quests', 'Active quests', renderQuests],
-    ['recipes', 'Learned recipes', renderRecipes]
+    ['recipes', 'Learned recipes', renderRecipes],
+    ['travel', 'Location', renderTravel]
 ];
 
 function renderCharacterReport(sections) {
@@ -199,6 +200,8 @@ function renderTravel(card, points) {
     }
 
     const chronological = [...points].sort((a, b) => b.at - a.at);
+    const latest = chronological[0];
+    card.append(rowHeading(latest.zone || 'Map ' + latest.mapId, travelCoordinates(latest)));
     const zones = new Map();
     const days = new Map();
     for (const point of chronological) {

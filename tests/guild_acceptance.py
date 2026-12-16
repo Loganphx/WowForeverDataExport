@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert call("/inventory/" + alice_id, bob)["reportedBy"] == "alice"
     progression = "/inventory/" + alice_id + "?progression=true"
     assert {s["category"] for s in call(progression, bob)["sections"]} == {"xp", "professions", "recipes", "quests"}
-    assert {s["category"] for s in call(progression)["sections"]} == {"equipment", "xp", "professions", "recipes", "quests"}
+    assert {s["category"] for s in call(progression)["sections"]} == {"equipment", "xp", "professions", "recipes", "quests", "travel"}
     alice_route = "/characters/" + alice_id
     same = call("/reporting/characters", alice, {**identity, "categories": ["market"]})
     assert same["id"] == alice_id

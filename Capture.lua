@@ -154,11 +154,10 @@ local function capture(automatic, only)
     end
     if not only and export.liveEnabled then
         -- Resend last observations so a missed screen frame can recover without changing timestamps.
-        captured = {"bags", "bank", "gold", "xp", "professions", "equipment", "reputations",
-            "quests", "recipes", "market", "presence"}
-        if not export.travelDisabled then captured[#captured + 1] = "travel" end
+        addon.publishLive(export, { "presence", "travel" })
+    else
+        addon.publishLive(export, captured)
     end
-    addon.publishLive(export, captured)
     addon.refreshPanel()
     if not automatic then
         report("Captured " .. table.concat(captured, ", ") .. ". WoW writes the file on reload or logout.")

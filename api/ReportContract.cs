@@ -3,6 +3,7 @@ using System.Text.Json;
 static class ReportContract
 {
     const int MaxRows = 500;
+    const int MaxTravelRows = 1001;
 
     public static bool Valid(string category, JsonElement value) => category switch
     {
@@ -16,9 +17,21 @@ static class ReportContract
             gear.GetArrayLength(),
         "reputations" => Collection(value, Reputation),
         "quests" => Collection(value, Quest),
-        "travel" => ArrayOf(value, Breadcrumb, 1001),
+        "travel" => ArrayOf(value, Breadcrumb, MaxTravelRows),
         _ => false
     };
+
+    public static JsonElement MergeTravel(JsonElement previous, JsonElement current, DateTimeOffset now)
+    {
+        static long At(JsonElement point) => point.GetProperty("at").GetInt64();
+        var cutoff = now.AddDays(-7).ToUnixTimeSeconds();
+        return JsonSerializer.SerializeToElement(current.EnumerateArray().Concat(previous.EnumerateArray())
+            .Where(point => At(point) >= cutoff)
+            .GroupBy(point => (At(point), point.GetProperty("mapId").GetInt64()))
+            .Select(points => points.MaxBy(point => point.EnumerateObject()
+                .Count(property => property.Value.ValueKind != JsonValueKind.Null)))
+            .OrderByDescending(At).Take(MaxTravelRows).Reverse().ToArray());
+    }
 
     static bool Profession(JsonElement row) =>
         Shape(row, "name", "rank", "maximum") && Text(row, "name") &&
