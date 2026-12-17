@@ -38,6 +38,8 @@ def call(path, *, token=None, payload=None, method="GET", status=200):
 assert call("/api/dashboard")["publicGuild"] == "Stood In Fire"
 assert isinstance(call(guild + "/presence"), list)
 assert isinstance(call(guild + "/market/prices?itemId=3858"), list)
+assert call(guild + "/market/items") == {"quotes": [], "scans": []}
+call("/api/guilds/other/market/items", status=401)
 call(guild + "/characters", status=401)
 call(guild + "/reporting/status", status=401)
 call("/api/guilds/other/presence", status=401)
@@ -145,3 +147,79 @@ send_loot(first["token"], one, guid_a, now, 4, 2, status=409)
 assert call(guild + "/loot?query=883312")["mobs"][0]["inspected"] == 6
 call("/api/guilds/other/loot", status=401)
 print("PASS pooled loot, sample counts, duplicate reports, validation, revocation and guild boundary")
+
+assert call(guild + "/loot/options") == {"mobs": ["Pool Fixture Gnoll"], "items": ["Pool Fixture Fang"]}
+assert call(guild + "/loot?type=mob&name=Pool%20Fixture%20Gnoll")["mobs"][0]["inspected"] == 6
+assert call(guild + "/loot?type=item&name=pool%20fixture%20fang")["mobs"][0]["drops"][0]["itemId"] == 883314
+assert call(guild + "/loot?type=mob&name=Pool%20Fixture%20Fang")["mobs"] == []
+assert call(guild + "/loot?type=item&name=Pool%20Fixture")["mobs"] == []
+call(guild + "/loot?type=other&name=Pool%20Fixture%20Fang", status=400)
+call("/api/guilds/other/loot/options", status=401)
+call(guild + "/characters/" + two["id"] + "/sharing/loot", token=second["token"], method="PUT",
+     payload={"enabled": False, "generation": two["generation"]})
+assert call(guild + "/loot/options") == {"mobs": [], "items": []}
+print("PASS loot dropdown names, exact type filters, guild scope and revocation")
+
+opportunity_reporter = call(guild + "/reporting/characters", token=first["token"], method="PUT", payload={
+    "guid": "Player-market-opportunities-fixture", "realm": "US PvP", "name": "Market Fixture",
+    "categories": ["auction", "recipes"]})
+opportunity_character = guild + "/characters/" + quote(opportunity_reporter["id"], safe="")
+opportunity_gen = opportunity_reporter["generation"]
+market = "US PvP - Alliance"
+other_market = "US PvP - Horde"
+
+
+def opportunity_snapshot(observed, sections):
+    call(opportunity_character + "/snapshot", token=first["token"], method="PUT", payload={
+        "version": 1, "generation": opportunity_gen,
+        "sections": {category: {"observedAt": observed.isoformat(), "data": data} for category, data in sections.items()}})
+
+
+def send_scan(observed, market_name, requested, tiers, partial=False):
+    rows = [{"itemId": item, "stackCopper": copper, "stackSize": size, "listingCount": count}
+            for item, copper, size, count in tiers]
+    read = max(1, sum(row["listingCount"] for row in rows))
+    opportunity_snapshot(observed, {"auction": {"version": 1, "market": market_name,
+        "startedAtUnix": int(observed.timestamp()) - 5, "rowsReported": read + int(partial), "rowsRead": read,
+        "partial": partial, "requestedItems": requested, "tiers": rows}})
+
+
+opportunity_snapshot(now, {"recipes": [
+    {"name": "Priced craft", "outputItemId": 2002, "reagents": [{"itemId": 2001, "quantity": 2}]},
+    {"name": "Partial reagent", "outputItemId": 2002, "reagents": [{"itemId": 2003, "quantity": 1}]},
+    {"name": "Stale reagent", "outputItemId": 2002, "reagents": [{"itemId": 2004, "quantity": 1}]},
+    {"name": "Unobserved reagent", "outputItemId": 2002, "reagents": [{"itemId": 2005, "quantity": 1}]},
+    {"name": "Insufficient reagent", "outputItemId": 2002, "reagents": [{"itemId": 2001, "quantity": 25}]}]})
+send_scan(now - timedelta(hours=26), market, [2004], [(2004, 100, 1, 1)])
+for index, low in ((5, 120), (4, 80), (3, 100)):
+    send_scan(now - timedelta(hours=index), market, [2001, 2002, 2003],
+              [(2001, low, 1, 1), (2002, low, 1, 1), (2003, low, 1, 1)])
+send_scan(now - timedelta(hours=2), other_market, [2001], [(2001, 1, 1, 1)])
+send_scan(now - timedelta(minutes=45), market, [2003], [(2003, 1, 1, 1)], partial=True)
+send_scan(now - timedelta(minutes=5), market, [2001, 2002, 2005],
+          [(2001, 240, 4, 1), (2001, 90, 1, 5), (2002, 400, 1, 1)])
+opportunities = "/market/opportunities?market=" + quote(market) + "&characterId=" + quote(opportunity_reporter["id"], safe="")
+view = call(guild + opportunities)
+assert set(view["markets"]) == {market, other_market}
+alerts = {alert["itemId"]: alert for alert in view["alerts"]}
+assert set(alerts) == {2001, 2002}
+assert (alerts[2001]["baselineCopper"], alerts[2001]["changePercent"], alerts[2001]["units"], alerts[2001]["samples"]) == (100, -40, 4, 3)
+assert (alerts[2002]["changePercent"], alerts[2002]["units"]) == (300, 1)
+crafts = {craft["name"]: craft for craft in view["crafts"]}
+priced = crafts["Priced craft"]
+assert priced["output"]["lowUnitCopper"] == 400 and priced["materialCost"] == 240
+assert priced["reagents"][0]["estimate"]["purchasedUnits"] == 4
+for name, status in (("Partial", "partial"), ("Stale", "stale"), ("Unobserved", "unobserved"), ("Insufficient", "insufficient")):
+    craft = crafts[name + " reagent"]
+    assert craft["materialCost"] is None and craft["reagents"][0]["status"] == status
+assert crafts["Insufficient reagent"]["reagents"][0]["estimate"]["missingUnits"] == 16
+assert call(guild + opportunities.replace(quote(market), quote(other_market)))["alerts"] == []
+call("/api/guilds/other/market/opportunities", status=401)
+revoked = call(opportunity_character + "/sharing/auction", token=first["token"], method="PUT",
+               payload={"enabled": False, "generation": opportunity_gen})
+assert call(guild + opportunities)["alerts"] == []
+assert all(craft["materialCost"] is None for craft in call(guild + opportunities)["crafts"])
+call(opportunity_character + "/sharing/recipes", token=first["token"], method="PUT",
+     payload={"enabled": False, "generation": revoked["generation"]})
+assert call(guild + opportunities)["crafts"] == []
+print("PASS opportunity alerts, market isolation, whole-stack inputs, price coverage and revocation")

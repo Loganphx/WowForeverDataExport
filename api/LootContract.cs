@@ -32,19 +32,43 @@ static class LootContract
 
     public static LootReport Read(JsonElement json) => json.Deserialize<LootReport>(Contract.Json)!;
 
-    public static object Pool(IEnumerable<Observation> reports, string? query, int offset)
+    static IEnumerable<LootMob> LatestMobs(IEnumerable<Observation> reports) =>
+        reports.OrderByDescending(report => report.ObservedAt).ThenByDescending(report => report.SyncedAt)
+            .Select(report => Read(report.Data)).DistinctBy(report => report.Guid).SelectMany(report => report.Mobs);
+
+    static IEnumerable<(int Id, string Name)> NamedEntries(IEnumerable<LootMob> mobs, string type)
+    {
+        var entries = type == "mob" ? mobs.Select(mob => (Id: mob.NpcId, mob.Name)) :
+            mobs.SelectMany(mob => mob.Drops.Select(drop => (Id: drop.ItemId, drop.Name)));
+        return entries.Where(entry => !string.IsNullOrWhiteSpace(entry.Name)).DistinctBy(entry => entry.Id)
+            .Select(entry => (entry.Id, entry.Name!.Trim()));
+    }
+
+    public static object Options(IEnumerable<Observation> reports)
+    {
+        var mobs = LatestMobs(reports).ToArray();
+        string[] Names(string type) => NamedEntries(mobs, type).Select(entry => entry.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new { mobs = Names("mob"), items = Names("item") };
+    }
+
+    public static object Pool(IEnumerable<Observation> reports, string? query, int offset, string? type, string? name)
     {
         const int pageSize = 20;
         var idQuery = int.TryParse(query, out var parsed) ? parsed : (int?)null;
         bool Matches(int id, string? name) => query is null || id == idQuery ||
             (name?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
-        // Each character contributes its latest cumulative report even if it changed uploader tokens.
-        var mobs = reports.OrderByDescending(report => report.ObservedAt).ThenByDescending(report => report.SyncedAt)
-            .Select(report => Read(report.Data)).DistinctBy(report => report.Guid).SelectMany(report => report.Mobs)
-            .GroupBy(mob => mob.NpcId)
-            .Where(mobs => mobs.Any(mob => Matches(mob.NpcId, mob.Name) ||
-                mob.Drops.Any(drop => Matches(drop.ItemId, drop.Name))))
+        var sharedMobs = LatestMobs(reports).ToArray();
+        var selectedIds = type is null ? null : NamedEntries(sharedMobs, type)
+            .Where(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Id).ToHashSet();
+        var mobs = sharedMobs.GroupBy(mob => mob.NpcId)
+            .Where(mobs => type switch
+            {
+                "mob" => selectedIds!.Contains(mobs.Key),
+                "item" => mobs.Any(mob => mob.Drops.Any(drop => selectedIds!.Contains(drop.ItemId))),
+                _ => mobs.Any(mob => Matches(mob.NpcId, mob.Name) || mob.Drops.Any(drop => Matches(drop.ItemId, drop.Name)))
+            })
             .Select(mobs => new
             {
                 mobs.Key,
@@ -63,7 +87,8 @@ static class LootContract
                 mob.Name,
                 kills = mob.Mobs.Sum(report => (long)report.Kills),
                 mob.Inspected,
-                drops = mob.Mobs.SelectMany(report => report.Drops).GroupBy(drop => drop.ItemId)
+                drops = mob.Mobs.SelectMany(report => report.Drops)
+                    .Where(drop => type != "item" || selectedIds!.Contains(drop.ItemId)).GroupBy(drop => drop.ItemId)
                     .Select(drops => new
                     {
                         itemId = drops.Key,

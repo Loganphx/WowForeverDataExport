@@ -133,6 +133,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert call("/market/prices?itemId=12358") == []
     assert {q["name"] for q in call("/market/prices?itemId=thorium")} == {"Thorium Bar"}
     assert len(call("/market/prices?query=thorium")) == 3
+    assert {"itemId": 12359, "name": "Thorium Bar"} in call("/market/items")["quotes"]
+    call("/market/items", other, expected=403)
     assert len(call(history)) == 3
     market = {"itemId": 12359, "market": "us-pvp-Alliance", "source": "Mastercraft", "kind": "lowest-listing"}
     def snapshot(generation, observed, rows):
@@ -164,6 +166,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert candidates["recipeOutputs"] == [12358] and set(candidates["pricedItems"]) == {12358, 12359, 3858, 3860}
     call(alice_route + "/sharing/market", alice, change)
     assert call(prices) == []
+    assert all(item["itemId"] != 12359 for item in call("/market/items")["quotes"])
     assert call(history) == []
     call(alice_route + "/snapshot", alice, update, expected=409)
     assert call(history) == []
@@ -177,6 +180,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(call("/market/scans?itemId=3860")["selected"]["variants"]) == 2
     assert call("/market/scans?itemId=12359")["selected"]["variants"] == []
     assert call("/market/scans?itemId=12358")["selected"] is None
+    assert {item["itemId"] for item in call("/market/items")["scans"]} == {3858, 3860, 12359}
 
     recipe = call("/crafting/estimate?outputItemId=12358")["recipes"][0]
     assert recipe["character"] == "Fixture Guild Reporter"

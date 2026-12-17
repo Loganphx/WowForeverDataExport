@@ -88,6 +88,99 @@ test('changing views and returning through history preserves navigation state', 
     assert.deepEqual(page.visible(), ['auction-scans']);
 });
 
+test('craft margins use modeled yield and auction cut and require priced inputs and output', () => {
+    const context = vm.createContext({
+        document: { querySelector: () => ({ hidden: true, addEventListener() {} }), addEventListener() {} },
+        connection: { addEventListener() {} }
+    });
+    vm.runInContext(fs.readFileSync(path.join(assets, 'opportunities.js'), 'utf8'), context);
+    const margin = vm.runInContext('craftMargin', context);
+    const craft = { materialCost: 240, output: { status: 'priced', lowUnitCopper: 400 } };
+    assert.equal(margin(craft, 2, 5), 520);
+    assert.equal(margin(craft, 1, 50), -40);
+    assert.equal(margin({ ...craft, materialCost: null }, 1, 5), null);
+    assert.equal(margin({ ...craft, output: { status: 'stale' } }, 1, 5), null);
+});
+
+test('the loot name dropdown follows the selected type and loads that exact name', async () => {
+    function control() {
+        return {
+            value: '', options: [],
+            replaceChildren(...options) { this.options = options; },
+            addEventListener(event, listener) { this[event] = listener; },
+            set selectedIndex(index) { this.value = this.options[index].value; }
+        };
+    }
+    const type = control();
+    type.value = 'mob';
+    const name = control();
+    const view = { hidden: true };
+    const label = {};
+    const form = { ...control(), elements: { type, name } };
+    const requests = [];
+    const nodes = new Map([['#loot', view], ['#loot-search', form], ['#loot-name-label', label]]);
+    const context = vm.createContext({
+        AbortController, URLSearchParams,
+        Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+        document: { querySelector: selector => nodes.get(selector) ?? control(), addEventListener() {} },
+        connection: { addEventListener() {}, checkValidity: () => true },
+        async requestGuild(path) {
+            requests.push(path);
+            return path === '/loot/options' ? { mobs: ['Gnoll'], items: ['Gnoll Fang'] } : { mobs: [], nextOffset: null };
+        }
+    });
+    vm.runInContext(fs.readFileSync(path.join(assets, 'loot.js'), 'utf8'), context);
+    view.hidden = false;
+    await vm.runInContext('loadVisibleLoot()', context);
+    assert.equal(label.textContent, 'Mob name');
+    assert.deepEqual(name.options.map(option => option.text), ['All mobs', 'Gnoll']);
+
+    type.value = 'item';
+    type.change();
+    assert.equal(label.textContent, 'Item name');
+    assert.deepEqual(name.options.map(option => option.text), ['Select an item', 'Gnoll Fang']);
+    name.value = 'Gnoll Fang';
+    name.change();
+    assert.deepEqual(requests, ['/loot/options', '/loot?offset=0', '/loot?offset=0&type=item&name=Gnoll+Fang']);
+});
+
+test('auction dropdowns show their own observed items and preserve a linked listing selection', async () => {
+    function picker() {
+        return {
+            value: '', options: [], addEventListener() {},
+            replaceChildren(...options) { this.options = options; this.value = options[0].value; },
+            add(option) { this.options.push(option); },
+            get selectedOptions() { return this.options.filter(option => option.value === this.value); }
+        };
+    }
+    class Option {
+        constructor(text, value) { this.text = text; this.value = String(value); }
+    }
+    const prices = picker();
+    const listings = picker();
+    listings.add(new Option('Item #77', 77));
+    listings.value = '77';
+    const view = { hidden: true };
+    const nodes = new Map([['#price-item-picker', prices], ['#scan-item-picker', listings],
+        ['#guild-search', view], ['#auction-scans', view]]);
+    const context = vm.createContext({
+        AbortController, Option,
+        kind: { value: 'market', addEventListener() {} },
+        connection: { checkValidity: () => true, addEventListener() {} },
+        document: { querySelector: selector => nodes.get(selector), addEventListener() {} },
+        async requestGuild(endpoint) {
+            assert.equal(endpoint, '/market/items');
+            return { quotes: [{ itemId: 10, name: 'Thorium Bar' }], scans: [{ itemId: 20, name: 'Mithril Ore' }] };
+        }
+    });
+    vm.runInContext(fs.readFileSync(path.join(assets, 'auction-items.js'), 'utf8'), context);
+    view.hidden = false;
+    await vm.runInContext('loadVisibleAuctionItems()', context);
+    assert.deepEqual(prices.options.map(option => option.text), ['Choose an observed item', 'Thorium Bar']);
+    assert.deepEqual(listings.options.map(option => option.text), ['Choose a scanned item', 'Mithril Ore', 'Item #77']);
+    assert.equal(listings.value, '77');
+});
+
 test('an Armory selection ignores old lookups and image events', async () => {
     const elements = new Map();
     function element(id) {

@@ -7,14 +7,16 @@
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <link rel="stylesheet" href="pool.css?v=header-download">
 <script defer src="dashboard.js?v=loot"></script>
-<script defer src="pool.js?v=ember"></script>
+<script defer src="pool.js?v=auction-picker"></script>
 <script defer src="character-report.js?v=live-location"></script>
 <script defer src="inventory.js?v=armory"></script>
 <script defer src="market-history.js?v=views"></script>
 <script defer src="gear.js?v=views"></script>
-<script defer src="auction-scans.js?v=views"></script>
+<script defer src="auction-items.js?v=1"></script>
+<script defer src="auction-scans.js?v=auction-picker"></script>
+<script defer src="opportunities.js?v=1"></script>
 <script defer src="presence.js?v=3"></script>
-<script defer src="loot.js?v=1"></script>
+<script defer src="loot.js?v=2"></script>
 <script defer src="access.js?v=companion-download"></script>
 </head>
 <body>
@@ -25,6 +27,7 @@
       <a href="#inventory">Characters</a>
       <a href="#guild-search">Auction prices and recipes</a>
       <a href="#auction-scans">Listings</a>
+      <a href="#opportunities">Market opportunities</a>
       <a href="#history">Price history</a>
       <a href="#loot">Drop tables</a>
       <a href="#guild-presence">Guild roster</a>
@@ -98,7 +101,8 @@
   <h2 id="search-title">Auction prices and learned recipes</h2>
   <form id="search">
     <label>Search <select name="kind"><option value="market">Auction prices</option><option value="crafters">Learned recipes</option></select></label>
-    <label><span id="query-label">Item name or ID</span> <input name="query" required></label>
+    <label>Item name <select id="price-item-picker" name="itemId" required><option value="">Choose an observed item</option></select></label>
+    <label hidden>Recipe name or ID <input name="query" disabled></label>
     <button>Search</button>
   </form>
   <p role="status" id="status"></p>
@@ -112,12 +116,33 @@
   <section id="auction-scans" data-dashboard-view hidden aria-labelledby="scan-title">
     <h2 id="scan-title">Forever Pool auction scans</h2>
     <form id="scan-search">
-      <label>Item ID <input name="itemId" type="number" min="1" max="2147483647" step="1" value="3858" required></label>
+      <label>Item name <select id="scan-item-picker" name="itemId" required><option value="">Choose a scanned item</option></select></label>
       <label>Units to buy <input name="quantity" type="number" min="1" max="100000" step="1" value="40" required></label>
       <button>Show listings</button>
     </form>
     <p id="scan-status" role="status"></p>
     <div id="scan-result"></div>
+  </section>
+  <section id="opportunities" data-dashboard-view hidden aria-labelledby="opportunities-title">
+    <h2 id="opportunities-title">Market opportunities</h2>
+    <form id="opportunity-search">
+      <label>Market <select name="market"><option value="">Most recently scanned</option></select></label>
+      <label>Crafter <select name="characterId"><option value="">Choose from shared recipes</option></select></label>
+      <button>Refresh scans</button>
+    </form>
+    <p id="opportunity-status" role="status"></p>
+    <h3>Price alerts</h3>
+    <p id="opportunity-baseline" class="report-note"></p>
+    <div id="opportunity-alerts"></div>
+    <h3>Crafting profit estimates</h3>
+    <form id="profit-settings">
+      <label>Auction cut (%) <input name="cut" type="number" value="5" min="0" max="100" step="0.01" required></label>
+      <label>Recipe name or item ID <input name="query" maxlength="128"></label>
+      <button>Rank recipes</button>
+    </form>
+    <p class="report-note">Estimates use the lowest observed output listing and whole-stack reagent purchases. Check the auction cut and adjust the units per craft for each recipe. The model starts at one unit per craft and excludes deposits.</p>
+    <div id="opportunity-crafts"></div>
+    <button id="profit-more" type="button" hidden>Show more recipes</button>
   </section>
   <section id="history" data-dashboard-view hidden aria-labelledby="history-title">
     <h2 id="history-title">Auction price history</h2>
@@ -131,8 +156,8 @@
   <section id="loot" data-dashboard-view hidden aria-labelledby="loot-title">
     <h2 id="loot-title">Drop tables</h2>
     <form id="loot-search">
-      <label>Mob or item name or ID <input name="query" maxlength="128"></label>
-      <button>Search</button>
+      <label>Type <select name="type"><option value="mob">Mob</option><option value="item">Item</option></select></label>
+      <label><span id="loot-name-label">Mob name</span> <select name="name" disabled><option value="">All mobs</option></select></label>
     </form>
     <p>Observed rates use corpses with readable loot. The same corpse counts once per item, even when it drops multiple units.</p>
     <p id="loot-status" role="status"></p>

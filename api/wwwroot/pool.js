@@ -22,8 +22,16 @@ connection.addEventListener('input', () => {
 });
 
 kind.addEventListener('change', () => {
-    document.querySelector('#query-label').textContent =
-        kind.value !== 'crafters' ? 'Item name or ID' : 'Recipe name or ID';
+    request?.abort();
+    table.hidden = true;
+    body.replaceChildren();
+    status.textContent = '';
+    const market = kind.value === 'market';
+    form.elements.itemId.closest('label').hidden = !market;
+    form.elements.itemId.disabled = !market;
+    form.elements.query.closest('label').hidden = market;
+    form.elements.query.disabled = market;
+    form.elements.query.required = !market;
 });
 
 form.addEventListener('submit', async event => {
@@ -31,18 +39,16 @@ form.addEventListener('submit', async event => {
     request?.abort();
     request = new AbortController();
     const signal = request.signal;
-    const { kind, query } = Object.fromEntries(new FormData(form));
+    const { kind, query, itemId } = Object.fromEntries(new FormData(form));
     if (!connection.reportValidity()) return;
     table.hidden = true;
     body.replaceChildren();
-    const search = query.trim();
-    const itemId = search;
-    const lookupById = kind !== 'crafters' && /^[1-9][0-9]*$/.test(itemId);
+    const search = kind === 'market' ? itemId : query.trim();
     if (!search) {
-        status.textContent = 'Enter an item or recipe to search.';
+        status.textContent = kind === 'market' ? 'Choose an item.' : 'Enter a recipe to search.';
         return;
     }
-    const params = new URLSearchParams(lookupById ? { itemId } : { query: search });
+    const params = new URLSearchParams(kind === 'market' ? { itemId } : { query: search });
     const path = kind === 'market' ? 'market/prices' : kind;
     status.textContent = 'Searching...';
     try {
@@ -53,7 +59,7 @@ form.addEventListener('submit', async event => {
             if (kind === 'market') {
                 const kindLabel = row.kind === 'market-average' ? 'Market average' :
                     row.kind === 'last-seen-listing' ? 'Last seen listing' : 'Lowest listing';
-                const result = addSearchRow([row.name || 'Item #' + row.itemId, row.market, row.source, kindLabel + ' · ' + coinText(row.copper),
+                const result = addSearchRow([row.name || form.elements.itemId.selectedOptions[0]?.text || 'Item #' + row.itemId, row.market, row.source, kindLabel + ' · ' + coinText(row.copper),
                     row.priceObservedAt ? observed(row.priceObservedAt) : 'Price age unknown',
                     observed(row.exportedAt)]);
                 const actions = result.insertCell();

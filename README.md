@@ -183,7 +183,7 @@ Hover over, focus, or tap an item slot for the stack, location, and available Wa
 
 The [hosting guide](deploy/HOSTING.md) covers Render, public dashboard access, and the Windows guild package. Reporters choose their WoW folder and review which character data to share. The companion requests and saves an upload token after they confirm.
 
-Market is a separate checkbox. Use the **Auction prices** search with a name or item ID. The market results include Mastercraft's saved listings with original timestamps and TSM's cached minimum buyouts and market averages. TSM quote age is unknown. Coverage includes recent Mastercraft records and a limited set of TSM queries, so a missing quote does not indicate item availability. The import never starts an auction scan or writes to the auction house.
+Market is a separate checkbox. In **Auction prices**, select a shared item from the dropdown. The **Listings** view has a separate dropdown for items included in Forever Pool scans. When a name is unavailable, the dropdown displays the item ID. Market results include Mastercraft's saved listings with original timestamps and TSM's cached minimum buyouts and market averages. TSM quote age is unknown. Coverage includes recent Mastercraft records and a limited set of TSM queries, so a missing quote does not indicate item availability. The import never starts an auction scan or writes to the auction house.
 
 The dashboard opens on **Gear and progression**. It shows Blizzard's public Armory render for the selected character beside the equipped gear report. The render follows Blizzard's own refresh schedule. The gear report shows its separate observation and sync times. The server looks up the configured Armory region (`ArmoryRegion`, default `us`).
 
@@ -205,11 +205,15 @@ In **Forever Pool auction scans**, select a market and observation. Compare whol
 
 In a gear comparison, select **Estimate reagent cost** when there is a learned recipe. This prices the full reagent list using the latest scan for each input in the selected market. Partial scans, observation timestamps, missing quantities and ambiguous variants stay visible. To estimate a smaller purchase for a reagent you already have, open its scan estimate and enter the remaining quantity.
 
+Open **Market opportunities** and choose a market. Price alerts compare the latest complete observation from the last 24 hours against the median of at least three earlier hourly lows within seven days for the same item variant. The page flags moves of 20% or more and shows the units observed at alert prices. An item without a recent usable scan or enough history has no alert.
+
+Choose a character with shared recipes to rank their estimated crafting profit per craft. In **Listings and inputs**, copy the scan command to scan the output and reagents at the same auction house. The model uses the lowest output asking price, buys reagent stacks in order of unit price, and subtracts the modeled auction cut. Set the units per craft and auction cut to match the craft and market. The initial assumptions are one unit and a 5% cut. Deposits are excluded. Missing, stale, partial, or ambiguous input and output prices are shown in **Listings and inputs** and leave the recipe unranked.
+
 #### First auction scan in-game smoke test
 
 1. Log into Forever **US PvP** as Logan Phx, open the auction house and browse **Mithril Ore**. Write down buyout price and size for two visible stacks.
 2. Click **Forever Pool: Scan** in the auction house tab row. If the row is full, look just below it. The status below the tab shows when it is waiting and how many rows it has processed. Keep the auction house open until the scan reports completion, then verify the Forever Pool panel's Activity tab shows the scan. Log out normally or reload once to verify the SavedVariables write. This is the manual export check.
-3. Open the updated companion with **Auction** selected and use local sync. Open **Forever Pool auction scans**, enter `3858` and `40`, and compare the listed prices and sizes against the game. Confirm market context, observed and synced times, any missing units, and the estimate's whole-stack total.
+3. Open the updated companion with **Auction** selected and use local sync. Open **Forever Pool auction scans**, select **Mithril Ore**, set **Units to buy** to `40`, and compare the listed prices and sizes against the game. Confirm market context, observed and synced times, any missing units, and the estimate's whole-stack total.
 4. After the cooldown, repeat a scan and confirm both observations remain available. If an attempt is interrupted or produces no response, confirm the previous observation remains available.
 5. Open your crafting window and capture the actual Warder recipe. On a later scan use `/fpool scan` with its reagent IDs. Compare the Warder item against the equipped slot, then select **Estimate reagent cost**. Record any unreadable variant, missing input or inconsistent quantity in the client test notes.
 
@@ -227,7 +231,7 @@ Type /fpool in WoW to open the character snapshot panel. Inventory, Progress, an
 
 Select **Drop tables** in the in-game panel to search your character's loot history by mob name or NPC ID. The tracker counts creature kills credited to you or your active pet and records items when the loot window links them to those corpses. Kills whose loot could not be read stay in the kill count without adding a zero to the drop-rate sample.
 
-Select **Loot** in the Windows companion and confirm the preview to contribute these counts. The companion uploads the saved table after a normal logout or UI reload. The dashboard **Drop tables** view searches pooled observations by mob or item name or ID. It displays recorded kills, readable corpses, and the fraction of readable corpses that yielded each item. A public dashboard shows aggregate counts without listing the contributors. Revoking **Loot** removes your contribution.
+Select **Loot** in the Windows companion and confirm the preview to contribute these counts. The companion uploads the saved table after a normal logout or UI reload. In the dashboard’s **Drop tables** view, pick **Mob** or **Item**, then choose an observed name. An item selection shows which mobs dropped it and the observed rate for each mob. A public dashboard shows aggregate counts without listing the contributors. Revoking **Loot** removes your contribution.
 
 ## CurseForge addon releases
 

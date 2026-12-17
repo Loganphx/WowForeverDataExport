@@ -16,7 +16,11 @@ scanForm.addEventListener('submit', event => {
 });
 
 function openAuctionScans(itemId, quantity) {
-    scanForm.elements.itemId.value = itemId;
+    const value = String(itemId);
+    const picker = scanForm.elements.itemId;
+    if (![...picker.options].some(option => option.value === value))
+        picker.add(new Option('Item #' + value, value));
+    picker.value = value;
     if (quantity != null) scanForm.elements.quantity.value = quantity;
     openDashboardView('auction-scans');
     scanForm.requestSubmit();

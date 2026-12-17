@@ -141,7 +141,7 @@ static bool ValidIdentityLabel(string? value, int maximum) => value is { Length:
     !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
 
 var publicRoutes = new HashSet<string>(new[] { "/presence", "/inventory/characters", "/inventory/{id}", "/inventory/{id}/appearance",
-    "/market/history", "/market/scans", "/market/prices", "/gear/candidates", "/crafting/estimate", "/crafters", "/loot" }
+    "/market/history", "/market/scans", "/market/prices", "/market/items", "/market/opportunities", "/gear/candidates", "/crafting/estimate", "/crafters", "/loot", "/loot/options" }
     .Select(path => "/api/guilds/{guild}" + path), StringComparer.Ordinal);
 var api = app.MapGroup("/api/guilds/{guild}");
 api.AddEndpointFilter(async (context, next) =>
@@ -370,10 +370,8 @@ api.MapGet("/presence", async (string guild) =>
     }).OrderBy(report => report.Realm));
 });
 
-api.MapGet("/loot", async (string guild, string? query, int? offset) =>
+async Task<List<Observation>> SharedLoot(string guild)
 {
-    if (query?.Length > 128 || offset is < 0 or > int.MaxValue - 20) return Results.BadRequest();
-    query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
     var reports = new List<Observation>();
     foreach (var character in await AllCharacters(guild))
     {
@@ -381,7 +379,17 @@ api.MapGet("/loot", async (string guild, string? query, int? offset) =>
             ? state.Sections.GetValueOrDefault("loot") : null);
         if (observation is not null) reports.Add(observation);
     }
-    return Results.Ok(LootContract.Pool(reports, query, offset ?? 0));
+    return reports;
+}
+
+api.MapGet("/loot/options", async (string guild) => Results.Ok(LootContract.Options(await SharedLoot(guild))));
+api.MapGet("/loot", async (string guild, string? query, int? offset, string? type, string? name) =>
+{
+    if (query?.Length > 128 || offset is < 0 or > int.MaxValue - 20 ||
+        (type is null ? name is not null : type is not ("mob" or "item") || query is not null || !ValidIdentityLabel(name, 256)))
+        return Results.BadRequest();
+    query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+    return Results.Ok(LootContract.Pool(await SharedLoot(guild), query, offset ?? 0, type, name?.Trim()));
 });
 
 api.MapGet("/inventory/characters", async (string guild) =>
@@ -524,6 +532,30 @@ api.MapGet("/market/scans", async (string guild, int itemId, string? market, int
     });
 });
 
+api.MapGet("/market/opportunities", async (string guild, string? market, string? characterId) =>
+{
+    if (market?.Length > 150 || characterId?.Length > 128) return Results.BadRequest();
+    var now = DateTimeOffset.UtcNow;
+    var scans = (await SharedAuctionScans(guild)).Where(scan => scan.ObservedAt <= now).ToArray();
+    var markets = scans.Select(scan => scan.Scan.Market).Distinct().ToArray();
+    market ??= markets.FirstOrDefault();
+    var analysis = new OpportunityAnalysis(scans.Where(scan => scan.Scan.Market == market), now);
+    var rows = await Search(guild, ["recipes"], data => data.EnumerateArray()
+        .Where(recipe => recipe.TryGetProperty("outputItemId", out var id) && id.ValueKind == JsonValueKind.Number).ToArray());
+    var crafters = rows.Where(row => row.Result is JsonElement[] { Length: > 0 }).ToArray();
+    characterId ??= crafters.FirstOrDefault()?.CharacterId;
+    var recipes = crafters.SingleOrDefault(row => row.CharacterId == characterId)?.Result as JsonElement[] ?? [];
+    return Results.Ok(new
+    {
+        markets, market, characterId,
+        crafters = crafters.Select(row => new { row.CharacterId, row.Character, row.Realm }),
+        alertPercent = OpportunityAnalysis.AlertPercent, freshHours = OpportunityAnalysis.FreshHours,
+        historyDays = OpportunityAnalysis.HistoryDays, minimumSamples = OpportunityAnalysis.MinimumSamples,
+        alerts = analysis.Alerts(),
+        crafts = recipes.Select(analysis.Craft)
+    });
+});
+
 api.MapGet("/crafting/estimate", async (string guild, long outputItemId, string? market) =>
 {
     if (outputItemId <= 0 || market?.Length > 150) return Results.BadRequest();
@@ -537,25 +569,44 @@ api.MapGet("/crafting/estimate", async (string guild, long outputItemId, string?
     var selected = scans.Where(snapshot => snapshot.Scan.Market == market).ToArray();
     return Results.Ok(new { markets, market, recipes = recipes.Select(match =>
     {
-        var reagents = match.Recipe.TryGetProperty("reagents", out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().GroupBy(row => row.GetProperty("itemId").GetInt64()).Select(group =>
-                new { itemId = group.Key, quantity = group.Sum(row => (decimal)row.GetProperty("quantity").GetInt64()) }).ToArray() : null;
+        var reagents = OpportunityAnalysis.Reagents(match.Recipe);
         return new
         {
             match.Character,
             name = match.Recipe.GetProperty("name").GetString(),
             reagents = reagents?.Select(reagent =>
             {
-                var latest = selected.FirstOrDefault(snapshot => snapshot.Scan.RequestedItems.Any(id => id == reagent.itemId));
-                var tiers = latest?.Scan.Tiers.Where(tier => tier.ItemId == reagent.itemId).ToArray() ?? [];
+                var latest = selected.FirstOrDefault(snapshot => snapshot.Scan.RequestedItems.Any(id => id == reagent.ItemId));
+                var tiers = latest?.Scan.Tiers.Where(tier => tier.ItemId == reagent.ItemId).ToArray() ?? [];
                 var ambiguous = tiers.Select(tier => tier.Variant).Distinct().Skip(1).Any();
-                var estimate = tiers.Length == 0 || ambiguous || reagent.quantity > 100_000 ? null :
-                    AuctionContract.Estimate(tiers, (int)reagent.quantity);
-                return new { reagent.itemId, reagent.quantity, latest?.ObservedAt, partial = latest?.Scan.Partial,
+                var estimate = tiers.Length == 0 || ambiguous || reagent.Quantity > 100_000 ? null :
+                    AuctionContract.Estimate(tiers, (int)reagent.Quantity);
+                return new { reagent.ItemId, reagent.Quantity, latest?.ObservedAt, partial = latest?.Scan.Partial,
                     ambiguous, estimate };
             })
         };
     }) });
+});
+
+api.MapGet("/market/items", async (string guild) =>
+{
+    var names = new Dictionary<long, string>();
+    var quoteIds = new HashSet<long>();
+    foreach (var character in await AllCharacters(guild))
+        quoteIds.UnionWith(await store.Access(character, false, state =>
+        {
+            AddStockNames(state, names, "", null);
+            if (state.Shared.Contains("loot") && state.Sections.TryGetValue("loot", out var loot))
+                foreach (var drop in LootContract.Read(loot.Data).Mobs.SelectMany(mob => mob.Drops))
+                    if (!string.IsNullOrWhiteSpace(drop.Name)) names.TryAdd(drop.ItemId, drop.Name);
+            return state.Shared.Contains("market") && state.Sections.TryGetValue("market", out var observation)
+                ? MarketContract.Quotes(observation).Select(quote => quote.ItemId).ToArray() : [];
+        }));
+    var scanIds = (await SharedAuctionScans(guild)).SelectMany(observation => observation.Scan.RequestedItems)
+        .Select(id => (long)id).Distinct();
+    object Options(IEnumerable<long> ids) => ids.Select(id => new { itemId = id, name = names.GetValueOrDefault(id) })
+        .OrderBy(row => row.name is null).ThenBy(row => row.name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.itemId).ToArray();
+    return Results.Ok(new { quotes = Options(quoteIds), scans = Options(scanIds) });
 });
 
 api.MapGet("/market/prices", async (string guild, string? itemId, string? query, string? market,

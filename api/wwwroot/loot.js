@@ -1,53 +1,98 @@
 const lootView = document.querySelector('#loot');
 const lootForm = document.querySelector('#loot-search');
+const lootType = lootForm.elements.type;
+const lootName = lootForm.elements.name;
+const lootNameLabel = document.querySelector('#loot-name-label');
 const lootStatus = document.querySelector('#loot-status');
 const lootResults = document.querySelector('#loot-results');
 const lootMore = document.querySelector('#loot-more');
 const dropPercent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 let lootRequest;
-let lootQuery = '';
+let lootOptionsRequest;
+let lootOptions;
 let lootNext;
-let lootLoaded = false;
 
-function loadVisibleLoot() {
-    if (!lootView.hidden && !lootLoaded && connection.checkValidity()) loadLoot();
+async function loadVisibleLoot() {
+    if (lootView.hidden || lootOptions || lootOptionsRequest || !connection.checkValidity()) return;
+    lootOptionsRequest = new AbortController();
+    const { signal } = lootOptionsRequest;
+    lootStatus.textContent = 'Loading drop table names…';
+    try {
+        const options = await requestGuild('/loot/options', signal);
+        if (signal.aborted) return;
+        lootOptions = options;
+        setLootNames();
+        loadLoot();
+    } catch (error) {
+        if (!signal.aborted) lootStatus.textContent = error.message;
+    } finally {
+        if (!signal.aborted) lootOptionsRequest = undefined;
+    }
 }
 
 document.addEventListener('dashboard-view-change', loadVisibleLoot);
 connection.addEventListener('submit', loadVisibleLoot);
 connection.addEventListener('input', () => {
-    lootRequest?.abort();
-    lootLoaded = false;
-    lootResults.replaceChildren();
-    lootStatus.textContent = '';
-    lootMore.hidden = true;
+    lootOptionsRequest?.abort();
+    lootOptionsRequest = undefined;
+    lootOptions = undefined;
+    setLootNames();
+    clearLootResults();
 });
-lootForm.addEventListener('submit', event => {
-    event.preventDefault();
-    if (!connection.reportValidity()) return;
-    lootQuery = lootForm.elements.query.value.trim();
-    loadLoot();
+lootForm.addEventListener('submit', event => event.preventDefault());
+lootType.addEventListener('change', () => {
+    setLootNames();
+    if (lootOptions) loadLoot();
 });
+lootName.addEventListener('change', () => loadLoot());
 lootMore.addEventListener('click', () => {
     if (lootNext != null) loadLoot(lootNext);
 });
 loadVisibleLoot();
 
+function setLootNames() {
+    const item = lootType.value === 'item';
+    const names = (item ? lootOptions?.items : lootOptions?.mobs) ?? [];
+    lootNameLabel.textContent = item ? 'Item name' : 'Mob name';
+    const placeholder = new Option(item ? 'Select an item' : 'All mobs', '');
+    placeholder.disabled = item;
+    lootName.replaceChildren(placeholder, ...names.map(name => new Option(name, name)));
+    lootName.selectedIndex = 0;
+    lootName.disabled = names.length === 0;
+}
+
+function clearLootResults() {
+    lootRequest?.abort();
+    lootNext = undefined;
+    lootResults.replaceChildren();
+    lootStatus.textContent = '';
+    lootMore.hidden = true;
+}
+
 async function loadLoot(offset = 0) {
+    if (!offset) clearLootResults();
+    const type = lootType.value;
+    const name = lootName.value;
+    if (type === 'item' && !name) {
+        lootStatus.textContent = lootOptions.items.length ? 'Choose an item to see which mobs dropped it.' : 'No named item drops have been shared yet.';
+        return;
+    }
     lootRequest?.abort();
     lootRequest = new AbortController();
     const { signal } = lootRequest;
     lootNext = undefined;
     lootMore.hidden = true;
-    if (!offset) lootResults.replaceChildren();
     lootStatus.textContent = 'Loading drop tables…';
     try {
-        const params = new URLSearchParams({ query: lootQuery, offset });
+        const params = new URLSearchParams({ offset });
+        if (name) {
+            params.set('type', type);
+            params.set('name', name);
+        }
         const data = await requestGuild('/loot?' + params, signal);
         if (signal.aborted) return;
-        lootLoaded = true;
         lootStatus.textContent = data.mobs.length || offset ? '' :
-            (lootQuery ? 'No shared mobs or drops match this search.' : 'No loot observations have been shared yet.');
+            (name ? 'No shared loot observations match this name.' : 'No loot observations have been shared yet.');
         for (const mob of data.mobs) lootResults.append(lootCard(mob, data.mobs.length === 1 && !offset));
         lootNext = data.nextOffset;
         lootMore.hidden = lootNext == null;
