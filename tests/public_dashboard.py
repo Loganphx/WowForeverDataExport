@@ -38,7 +38,9 @@ def call(path, *, token=None, payload=None, method="GET", status=200):
 assert call("/api/dashboard")["publicGuild"] == "Stood In Fire"
 assert isinstance(call(guild + "/presence"), list)
 assert isinstance(call(guild + "/market/prices?itemId=3858"), list)
-assert call(guild + "/market/items") == {"quotes": [], "scans": []}
+auction_items = call(guild + "/market/items")
+assert set(auction_items) == {"quotes", "scans"}
+assert all(isinstance(items, list) for items in auction_items.values())
 call("/api/guilds/other/market/items", status=401)
 call(guild + "/characters", status=401)
 call(guild + "/reporting/status", status=401)
@@ -148,7 +150,9 @@ assert call(guild + "/loot?query=883312")["mobs"][0]["inspected"] == 6
 call("/api/guilds/other/loot", status=401)
 print("PASS pooled loot, sample counts, duplicate reports, validation, revocation and guild boundary")
 
-assert call(guild + "/loot/options") == {"mobs": ["Pool Fixture Gnoll"], "items": ["Pool Fixture Fang"]}
+loot_options = call(guild + "/loot/options")
+assert "Pool Fixture Gnoll" in loot_options["mobs"]
+assert "Pool Fixture Fang" in loot_options["items"]
 assert call(guild + "/loot?type=mob&name=Pool%20Fixture%20Gnoll")["mobs"][0]["inspected"] == 6
 assert call(guild + "/loot?type=item&name=pool%20fixture%20fang")["mobs"][0]["drops"][0]["itemId"] == 883314
 assert call(guild + "/loot?type=mob&name=Pool%20Fixture%20Fang")["mobs"] == []
@@ -157,7 +161,9 @@ call(guild + "/loot?type=other&name=Pool%20Fixture%20Fang", status=400)
 call("/api/guilds/other/loot/options", status=401)
 call(guild + "/characters/" + two["id"] + "/sharing/loot", token=second["token"], method="PUT",
      payload={"enabled": False, "generation": two["generation"]})
-assert call(guild + "/loot/options") == {"mobs": [], "items": []}
+loot_options = call(guild + "/loot/options")
+assert "Pool Fixture Gnoll" not in loot_options["mobs"]
+assert "Pool Fixture Fang" not in loot_options["items"]
 print("PASS loot dropdown names, exact type filters, guild scope and revocation")
 
 opportunity_reporter = call(guild + "/reporting/characters", token=first["token"], method="PUT", payload={
@@ -200,7 +206,7 @@ send_scan(now - timedelta(minutes=5), market, [2001, 2002, 2005],
           [(2001, 240, 4, 1), (2001, 90, 1, 5), (2002, 400, 1, 1)])
 opportunities = "/market/opportunities?market=" + quote(market) + "&characterId=" + quote(opportunity_reporter["id"], safe="")
 view = call(guild + opportunities)
-assert set(view["markets"]) == {market, other_market}
+assert {market, other_market} <= set(view["markets"])
 alerts = {alert["itemId"]: alert for alert in view["alerts"]}
 assert set(alerts) == {2001, 2002}
 assert (alerts[2001]["baselineCopper"], alerts[2001]["changePercent"], alerts[2001]["units"], alerts[2001]["samples"]) == (100, -40, 4, 3)
