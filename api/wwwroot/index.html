@@ -6,7 +6,7 @@
 <title>Forever Pool</title>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <link rel="stylesheet" href="pool.css?v=header-download">
-<script defer src="dashboard.js?v=header-download"></script>
+<script defer src="dashboard.js?v=loot"></script>
 <script defer src="pool.js?v=ember"></script>
 <script defer src="character-report.js?v=live-location"></script>
 <script defer src="inventory.js?v=armory"></script>
@@ -14,6 +14,7 @@
 <script defer src="gear.js?v=views"></script>
 <script defer src="auction-scans.js?v=views"></script>
 <script defer src="presence.js?v=3"></script>
+<script defer src="loot.js?v=1"></script>
 <script defer src="access.js?v=companion-download"></script>
 </head>
 <body>
@@ -25,6 +26,7 @@
       <a href="#guild-search">Auction prices and recipes</a>
       <a href="#auction-scans">Listings</a>
       <a href="#history">Price history</a>
+      <a href="#loot">Drop tables</a>
       <a href="#guild-presence">Guild roster</a>
     </nav>
     <a id="companion-download" href="https://github.com/Loganphx/WowForeverDataExport/releases/latest/download/ForeverPool-Companion-Setup.exe" hidden>Download Windows companion</a>
@@ -125,6 +127,17 @@
     </form>
     <p id="history-status" role="status"></p>
     <div id="history-result"></div>
+  </section>
+  <section id="loot" data-dashboard-view hidden aria-labelledby="loot-title">
+    <h2 id="loot-title">Drop tables</h2>
+    <form id="loot-search">
+      <label>Mob or item name or ID <input name="query" maxlength="128"></label>
+      <button>Search</button>
+    </form>
+    <p>Observed rates use corpses with readable loot. The same corpse counts once per item, even when it drops multiple units.</p>
+    <p id="loot-status" role="status"></p>
+    <div id="loot-results" class="character-report"></div>
+    <button id="loot-more" type="button" hidden>Show more mobs</button>
   </section>
 </main>
 <div id="item-tooltip" class="item-tooltip" role="tooltip" hidden></div>

@@ -11,6 +11,7 @@ function showDashboardView(id, focusHeading = false) {
         if (link.hash === '#' + view.id) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     }
+    document.dispatchEvent(new CustomEvent('dashboard-view-change', { detail: view.id }));
     if (focusHeading) {
         const heading = document.getElementById(view.getAttribute('aria-labelledby'));
         heading.tabIndex = -1;

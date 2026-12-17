@@ -1,5 +1,34 @@
 static class ReportData
 {
+    public static object Loot(string guid, Dictionary<object, object?> table) => new
+    {
+        guid,
+        mobs = table.Select(entry =>
+        {
+            var mob = Table(entry.Value);
+            return new
+            {
+                npcId = LootId(entry.Key),
+                name = mob.GetValueOrDefault("name") as string,
+                kills = Integer(mob, "kills"),
+                inspected = Integer(mob, "inspected"),
+                drops = Table(mob.GetValueOrDefault("items")).Select(item =>
+                {
+                    var drop = Table(item.Value);
+                    return new
+                    {
+                        itemId = LootId(item.Key),
+                        name = drop.GetValueOrDefault("name") as string,
+                        corpses = Integer(drop, "corpses"),
+                        quantity = Integer(drop, "quantity")
+                    };
+                }).ToArray()
+            };
+        }).ToArray()
+    };
+
+    static long LootId(object key) => key is long id and > 0 ? id : throw new FormatException("Invalid loot table ID.");
+
     public static object Map(string category, object? data) => category switch
     {
         "xp" => Experience(Table(data)),

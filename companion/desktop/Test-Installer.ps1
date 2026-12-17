@@ -34,7 +34,7 @@ try {
     try {
         $guildCategories = $windowType.GetMethod('GuildCategories', $instanceFlags)
         $categories = $guildCategories.Invoke($window, $null)
-        $expected = 'bags,bank,gold,xp,professions,equipment,reputations,quests,recipes,market,auction,presence,travel'
+        $expected = 'bags,bank,gold,xp,professions,equipment,reputations,quests,recipes,market,auction,presence,loot,travel'
         if (($categories -join ',') -ne $expected) { throw 'A new profile must preselect every category, including exact travel.' }
         $saved = [object[]]::new(1)
         $saved[0] = [string[]]@('xp', 'presence')

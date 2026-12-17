@@ -28,6 +28,7 @@ function dashboard(hash = '') {
     const links = anchors.filter(anchor => anchor.inNavigation);
     let focused;
     const document = {
+        dispatchEvent() {},
         querySelectorAll(selector) {
             if (selector === '[data-dashboard-view]') return sections;
             if (selector === '.site-header nav a') return links;
@@ -38,7 +39,7 @@ function dashboard(hash = '') {
         getElementById(title) { return { focus() { focused = title; } }; }
     };
     const context = vm.createContext({
-        document, location,
+        document, location, CustomEvent: class {},
         history: { pushState(_, __, hash) { location.hash = hash; } },
         window: { addEventListener(name, handler) { events[name] = handler; } }
     });

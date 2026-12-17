@@ -196,6 +196,13 @@ static Dictionary<string, Section> BuildSections(Dictionary<object, object?> exp
     var sections = new Dictionary<string, Section>();
     foreach (var category in selected.Order())
     {
+        if (category == "loot")
+        {
+            if (path is not null && export.GetValueOrDefault("loot") is SavedLoot loot &&
+                export.GetValueOrDefault("guid") is string guid)
+                sections.Add(category, new Section(loot.LastWritten, ReportData.Loot(guid, loot.Data)));
+            continue;
+        }
         if (!export.TryGetValue(category, out var raw)) continue;
         var section = Table(raw);
         var seconds = Integer(section, "observedAtUnix");
@@ -322,6 +329,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
     using var screenStop = new CancellationTokenSource();
     var screen = new LiveScreen();
     var liveCategories = selected.Where(category => category is "presence" or "travel").ToHashSet();
+    var savedCategories = selected.Where(category => category != "loot").ToHashSet();
     var watch = liveCategories.Count > 0 ? screen.Watch(screenStop.Token) : Task.CompletedTask;
     var live = new Dictionary<(string Guid, string Category), Dictionary<object, object?>>();
     var identities = new Dictionary<string, (string Name, string Realm)>(StringComparer.Ordinal);
@@ -390,7 +398,9 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                     if (export is null || !Matches(export.Value.Name)) continue;
                     var (guid, name, realm, data) = export.Value;
                     identities[guid] = (name, realm);
-                    await Upload(guid, name, realm, BuildSections(data, selected, path, mastercraft));
+                    await Upload(guid, name, realm, BuildSections(data, savedCategories, path, mastercraft));
+                    if (selected.Contains("loot"))
+                        await Upload(guid, name, realm, BuildSections(data, ["loot"], path, mastercraft));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or
                     HttpRequestException or OperationCanceledException or JsonException or ArgumentOutOfRangeException)
@@ -533,10 +543,15 @@ static HttpClient CreateClient(Uri server)
 
 static Dictionary<object, object?>? ReadExport(string path)
 {
+    var written = File.GetLastWriteTimeUtc(path);
     using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     if (source.Length > 8 * 1024 * 1024) throw new FormatException("SavedVariables exceeds 8 MB.");
     using var reader = new StreamReader(source);
-    return new SavedVariables(reader.ReadToEnd()).Read(allowLootTable: true);
+    var saved = new SavedVariables(reader.ReadToEnd());
+    var export = saved.Read(allowLootTable: true);
+    if (export is not null && saved.Loot is { } loot && File.GetLastWriteTimeUtc(path) == written)
+        export["loot"] = new SavedLoot(written, loot);
+    return export;
 }
 
 static Dictionary<object, object?> Table(object? value) =>
@@ -545,6 +560,7 @@ static long Integer(Dictionary<object, object?> table, string key) =>
     table.GetValueOrDefault(key) is long value ? value : throw new FormatException($"Invalid {key}.");
 
 record Sharing(long Generation, string[] Shared);
+record SavedLoot(DateTimeOffset LastWritten, Dictionary<object, object?> Data);
 record Section(DateTimeOffset ObservedAt, object Data);
 record Receipt(string[] Accepted);
 record ErrorResponse(string Code);

@@ -76,3 +76,43 @@ call(guild + "/inventory/missing/appearance", status=404)
 call("/api/guilds/other/inventory/missing/appearance", status=401)
 call(guild + "/materials?itemId=3858", token=second["token"], status=403)
 print("PASS public dashboard, ungated token issuance, named tokens and independent upload ownership")
+
+
+def enroll_loot(token, guid, name):
+    return call(guild + "/reporting/characters", token=token, method="PUT",
+                payload={"guid": guid, "realm": "US PvP", "name": name, "categories": ["loot"]})
+
+
+def send_loot(token, reporter, guid, observed, inspected, corpses, status=200):
+    drop = {"itemId": 883314, "name": "Pool Fixture Fang", "corpses": corpses, "quantity": corpses + 1}
+    data = {"guid": guid, "mobs": [{"npcId": 883312, "name": "Pool Fixture Gnoll", "kills": inspected + 2,
+                                   "inspected": inspected, "drops": [drop]}]}
+    return call(guild + "/characters/" + reporter["id"] + "/snapshot", token=token, method="PUT", status=status,
+                payload={"version": 1, "generation": reporter["generation"],
+                         "sections": {"loot": {"observedAt": observed.isoformat(), "data": data}}})
+
+
+guid_a = "Player-loot-first"
+guid_b = "Player-loot-second"
+one = enroll_loot(first["token"], guid_a, "Loot First")
+two = enroll_loot(second["token"], guid_b, "Loot Second")
+send_loot(first["token"], one, guid_a, old, 4, 2)
+send_loot(second["token"], two, guid_b, now, 6, 1)
+assert send_loot(first["token"], one, guid_a, old, 4, 2)["accepted"] == []
+send_loot(first["token"], one, guid_b, now, 4, 2, status=400)
+send_loot(first["token"], one, guid_a, now, 4, 5, status=400)
+view = call(guild + "/loot?query=Pool%20Fixture%20Fang")
+assert view == {"nextOffset": None, "mobs": [
+    {"npcId": 883312, "name": "Pool Fixture Gnoll", "kills": 14, "inspected": 10,
+     "drops": [{"itemId": 883314, "name": "Pool Fixture Fang", "corpses": 3, "quantity": 5}]}
+]}
+duplicate = enroll_loot(second["token"], guid_a, "Loot First")
+send_loot(second["token"], duplicate, guid_a, now, 4, 2)
+assert call(guild + "/loot?query=883312") == view
+for token, reporter in ((first["token"], one), (second["token"], duplicate)):
+    call(guild + "/characters/" + reporter["id"] + "/sharing/loot", token=token, method="PUT",
+         payload={"enabled": False, "generation": reporter["generation"]})
+send_loot(first["token"], one, guid_a, now, 4, 2, status=409)
+assert call(guild + "/loot?query=883312")["mobs"][0]["inspected"] == 6
+call("/api/guilds/other/loot", status=401)
+print("PASS pooled loot, sample counts, duplicate reports, validation, revocation and guild boundary")

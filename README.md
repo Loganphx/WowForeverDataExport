@@ -225,7 +225,9 @@ New captures include the explored map tiles and available landmarks for the capt
 
 Type /fpool in WoW to open the character snapshot panel. Inventory, Progress, and Activity show the latest observation for each locally captured section. Use Capture now to take a snapshot, or Pause auto capture and Resume auto capture to change automatic collection for this character. Bank and recipe data still depend on opening the corresponding game window. Press Escape or use the close button to dismiss the panel. Guild sharing is managed in the companion.
 
-Select **Drop tables** in the panel to search your character's local loot history by mob name or NPC ID. The tracker counts creature kills credited to you or your active pet and records items when the loot window links them to those corpses. The table shows quantities and the fraction of corpses with readable loot sources that yielded each item. Kills whose loot could not be read stay in the kill count without adding a zero to the drop-rate sample. These observations are saved per character on a normal logout or UI reload and stay local.
+Select **Drop tables** in the in-game panel to search your character's loot history by mob name or NPC ID. The tracker counts creature kills credited to you or your active pet and records items when the loot window links them to those corpses. Kills whose loot could not be read stay in the kill count without adding a zero to the drop-rate sample.
+
+Select **Loot** in the Windows companion and confirm the preview to contribute these counts. The companion uploads the saved table after a normal logout or UI reload. The dashboard **Drop tables** view searches pooled observations by mob or item name or ID. It displays recorded kills, readable corpses, and the fraction of readable corpses that yielded each item. A public dashboard shows aggregate counts without listing the contributors. Revoking **Loot** removes your contribution.
 
 ## CurseForge addon releases
 

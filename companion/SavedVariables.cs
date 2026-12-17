@@ -28,6 +28,7 @@ sealed class SavedVariables(string text)
     }
 
     bool readLoot;
+    public Dictionary<object, object?>? Loot { get; private set; }
 
     void ReadLootTable()
     {
@@ -35,8 +36,12 @@ sealed class SavedVariables(string text)
         readLoot = true;
         Expect("ForeverPoolLoot");
         Expect("=");
-        if (Value(0) is not (null or Dictionary<object, object?>))
-            throw new FormatException("Expected a loot table.");
+        Loot = Value(0) switch
+        {
+            null => null,
+            Dictionary<object, object?> table => table,
+            _ => throw new FormatException("Expected a loot table.")
+        };
     }
 
     object? Value(int depth)

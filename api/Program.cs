@@ -141,7 +141,7 @@ static bool ValidIdentityLabel(string? value, int maximum) => value is { Length:
     !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
 
 var publicRoutes = new HashSet<string>(new[] { "/presence", "/inventory/characters", "/inventory/{id}", "/inventory/{id}/appearance",
-    "/market/history", "/market/scans", "/market/prices", "/gear/candidates", "/crafting/estimate", "/crafters" }
+    "/market/history", "/market/scans", "/market/prices", "/gear/candidates", "/crafting/estimate", "/crafters", "/loot" }
     .Select(path => "/api/guilds/{guild}" + path), StringComparer.Ordinal);
 var api = app.MapGroup("/api/guilds/{guild}");
 api.AddEndpointFilter(async (context, next) =>
@@ -191,6 +191,9 @@ api.AddEndpointFilter(async (context, next) =>
 });
 
 static IResult Forbidden(string code) => Results.Json(new { code }, statusCode: 403);
+
+static string ReportingId(string owner, string guid) =>
+    "report-" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { owner, guid }))).ToLowerInvariant();
 
 async Task<Character?> Owned(HttpContext http, string id)
 {
@@ -257,8 +260,7 @@ if (selfReporting && !localAuto)
             return Results.BadRequest("Invalid character identity or reporting categories.");
 
         // The uploader owns only its own reports. A client-reported GUID cannot claim another member's character.
-        var key = JsonSerializer.Serialize(new[] { member.Id, discovery.Guid });
-        var id = "report-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
+        var id = ReportingId(member.Id, discovery.Guid);
         var character = new Character(member.Guild, member.Id, id, discovery.Name.Trim(), discovery.Realm.Trim());
         await directory.Add(character);
         return await store.Access(character, true, state =>
@@ -311,6 +313,9 @@ characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snap
     if (snapshot.Version != 1 || snapshot.Sections is null || snapshot.Sections.Count == 0 ||
         snapshot.Sections.Any(p => !Contract.Valid(p.Key, p.Value, now)))
         return Results.BadRequest();
+    if (id.StartsWith("report-", StringComparison.Ordinal) && snapshot.Sections.TryGetValue("loot", out var loot) &&
+        ReportingId(character.Owner, LootContract.Read(loot.Data).Guid) != id)
+        return Results.BadRequest("Loot data must belong to the reporting character.");
     return await store.Access<IResult>(character, true, state =>
     {
         if (snapshot.Generation != state.Generation || snapshot.Sections.Keys.Any(k => !state.Shared.Contains(k)))
@@ -363,6 +368,20 @@ api.MapGet("/presence", async (string guild) =>
                 .OrderByDescending(change => change.At).Take(200)
         };
     }).OrderBy(report => report.Realm));
+});
+
+api.MapGet("/loot", async (string guild, string? query, int? offset) =>
+{
+    if (query?.Length > 128 || offset is < 0 or > int.MaxValue - 20) return Results.BadRequest();
+    query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+    var reports = new List<Observation>();
+    foreach (var character in await AllCharacters(guild))
+    {
+        var observation = await store.Access(character, false, state => state.Shared.Contains("loot")
+            ? state.Sections.GetValueOrDefault("loot") : null);
+        if (observation is not null) reports.Add(observation);
+    }
+    return Results.Ok(LootContract.Pool(reports, query, offset ?? 0));
 });
 
 api.MapGet("/inventory/characters", async (string guild) =>

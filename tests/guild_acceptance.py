@@ -71,7 +71,9 @@ with tempfile.TemporaryDirectory() as folder:
     target = Path(folder) / "_forever_/WTF/Account/Sample/US PvP/Fixture/SavedVariables/ForeverPool.lua"
     target.parent.mkdir(parents=True)
     target.write_text((root / "fixtures/savedvariables-market.lua").read_text(encoding="utf-8")
-                      + '\nForeverPoolLoot = { [100] = { ["kills"] = 1 } }\n', encoding="utf-8")
+                      + '\nForeverPoolLoot = { [100] = { ["name"] = "Fixture Gnoll", ["kills"] = 4, ["inspected"] = 2,'
+                      + ' ["items"] = { [42] = { ["name"] = "Fixture Fang", ["corpses"] = 1, ["quantity"] = 2 } } } }\n',
+                      encoding="utf-8")
     env = dict(os.environ, FOREVER_POOL_TOKEN=alice)
     preview = subprocess.check_output(engine + ["guild-preview", folder, guild, args.url, "bags", "market"], env=env)
     document = json.loads(preview)
@@ -93,15 +95,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert scoped_preview["name"] == "Logan Phx" and scoped_preview["realm"] == "Forever (91)"
     assert scoped_preview["sections"]["presence"]["data"]["realm"] == "Forever (91)"
     second_export.unlink()
-    worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market", "auction"], env=env)
+    loot_preview = json.loads(subprocess.check_output(
+        engine + ["guild-preview", folder, guild, args.url, "loot"], env=env))["sections"]
+    assert loot_preview["loot"]["data"]["mobs"][0]["drops"][0]["quantity"] == 2
+    call("/loot", other, expected=403)
+    worker = subprocess.Popen(engine + ["guild-auto", folder, guild, args.url, "bags", "market", "auction", "loot"], env=env)
     try:
         for _ in range(40):
             existing = call("/characters")
             reported = call(prices)
-            if existing and reported:
+            loot = call("/loot?query=Fixture%20Fang")["mobs"]
+            if existing and reported and loot:
                 break
             time.sleep(.15)
         assert len(existing) == 1 and len(reported) == 3
+        assert loot[0]["npcId"] == 100 and loot[0]["inspected"] == 2 and loot[0]["drops"][0]["corpses"] == 1
     finally:
         worker.terminate()
         worker.wait(timeout=5)

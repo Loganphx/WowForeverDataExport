@@ -23,7 +23,7 @@ sealed class CompanionWindow : Form
     readonly CheckBox[] categories = {
         Category("Bags"), Category("Bank"), Category("Gold"), Category("XP"),
         Category("Professions"), Category("Equipment"), Category("Reputations"), Category("Quests"),
-        Category("Recipes"), Category("Market"), Category("Auction"), Category("Presence"), Category("Travel")
+        Category("Recipes"), Category("Market"), Category("Auction"), Category("Presence"), Category("Loot"), Category("Travel")
     };
     readonly TextBox output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     readonly CheckBox hostedTravel = Category("Share exact travel with guild");
@@ -294,7 +294,7 @@ sealed class CompanionWindow : Form
                 if (MessageBox.Show(this,
                     "Share the selected categories with " + settings[1] + " at " + settings[2] +
                     "? Review the characters and payload in the output pane. " +
-                    "On a public dashboard, shared roster, progression, recipes, and market reports are visible to visitors." +
+                    "On a public dashboard, visitors can see shared roster, progression, recipes, market reports, and pooled drop counts." +
                     location,
                     "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;

@@ -35,6 +35,7 @@ static class Contract
         if (category == "market") return MarketContract.Valid(data, section.ObservedAt);
         if (category == "auction") return AuctionContract.Valid(data, section.ObservedAt);
         if (category == "presence") return PresenceContract.Valid(data, section.ObservedAt);
+        if (category == "loot") return LootContract.Valid(data);
         if (!Categories.Contains(category) ||
             data.ValueKind != JsonValueKind.Array) return false;
         if (category == "recipes") return data.EnumerateArray().All(Recipe);
