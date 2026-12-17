@@ -87,7 +87,7 @@ def main():
             test("guild_acceptance.py", "--url", origin, "--verify-persisted", env=guild)
     public = dict(guild, PublicDashboardGuild="Stood In Fire", TokenRequestsGuild="Stood In Fire")
     with service(5116, public) as origin:
-        test("public_dashboard.py", "--url", origin, env=public)
+        test("public_dashboard.py", "--url", origin, "--bundle", guild_bundle, env=public)
 
 
 if __name__ == "__main__":

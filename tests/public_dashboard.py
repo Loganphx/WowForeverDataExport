@@ -1,14 +1,22 @@
 """Exercise anonymous dashboard reads and per-token upload ownership."""
 import argparse
 import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from acceptance_support import dotnet_executable
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", required=True)
-root = parser.parse_args().url
+parser.add_argument("--bundle", required=True, type=Path)
+args = parser.parse_args()
+root = args.url
 guild = "/api/guilds/Stood%20In%20Fire"
 
 
@@ -33,6 +41,27 @@ assert isinstance(call(guild + "/market/prices?itemId=3858"), list)
 call(guild + "/characters", status=401)
 call(guild + "/reporting/status", status=401)
 call("/api/guilds/other/presence", status=401)
+
+with tempfile.TemporaryDirectory() as folder:
+    account = Path(folder) / "_forever_" / "WTF" / "Account" / "Sample" / "91"
+    fixture = (Path(__file__).resolve().parents[1] / "fixtures" / "savedvariables-sample.lua").read_text()
+    for name, data, written in (("Older-Fixture", fixture, 1735819000),
+                                ("Latest-Fixture", fixture, 1735819200),
+                                ("Broken-Fixture", "not a valid export", 1735819300)):
+        export = account / name / "SavedVariables" / "ForeverPool.lua"
+        export.parent.mkdir(parents=True)
+        export.write_text(data, encoding="utf-8")
+        os.utime(export, (written, written))
+    command = [dotnet_executable(), str(args.bundle / "Companion.dll"), "guild-enroll",
+               folder, "Stood In Fire", root]
+    empty = subprocess.run(command + ["recipes"], capture_output=True, text=True, timeout=20)
+    assert empty.returncode == 1 and not empty.stdout and "No saved observations" in empty.stderr
+    enrolled = subprocess.run(command + ["bags"], capture_output=True, text=True, timeout=20)
+    assert enrolled.returncode == 0 and not enrolled.stderr, "Automatic enrollment failed"
+    owner = call(guild + "/reporting/status", token=enrolled.stdout.strip())["owner"]
+    assert owner["characterName"] == "Latest Fixture" and owner["realm"] == "Forever (91)"
+    assert call(guild + "/characters", token=enrolled.stdout.strip()) == []
+print("PASS automatic token request uses the latest eligible export and leaves uploads pending")
 
 label = {"characterName": "Roster Fixture", "realm": "US PvP"}
 call("/api/guilds/other/upload-tokens", method="POST", payload=label, status=404)

@@ -181,7 +181,7 @@ Hover over, focus, or tap an item slot for the stack, location, and available Wa
 
 ## Guild hosting and Market
 
-The [hosting guide](deploy/HOSTING.md) covers Render, public dashboard access, self-service upload tokens, and the Windows guild package. Reporters request a token with their character name and realm, then review their share before starting guild sync.
+The [hosting guide](deploy/HOSTING.md) covers Render, public dashboard access, and the Windows guild package. Reporters choose their WoW folder and review which character data to share. The companion requests and saves an upload token after they confirm.
 
 Market is a separate checkbox. Use the **Auction prices** search with a name or item ID. The market results include Mastercraft's saved listings with original timestamps and TSM's cached minimum buyouts and market averages. TSM quote age is unknown. Coverage includes recent Mastercraft records and a limited set of TSM queries, so a missing quote does not indicate item availability. The import never starts an auction scan or writes to the auction house.
 

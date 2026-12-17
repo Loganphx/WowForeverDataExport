@@ -6,14 +6,12 @@ Forever Pool for Stood In Fire
 2. Log out normally after playing so WoW writes SavedVariables. For
    auction prices, run your usual manual Mastercraft scan or keep TSM's
    Forever desktop price cache up to date.
-3. Open the HTTPS dashboard and select Request an upload token. Enter
-   your character name and realm. Copy the issued token into
-   Companion\Forever Pool Companion.exe with the dashboard address.
-   Leave the guild as Stood In Fire.
-4. Browse to your WoW folder, choose reporting categories, and click
-   Start guild sync. To sync one saved character, enter its name in
-   Guild character. Review the preview and confirm. Sync resumes
-   automatically on future launches.
+3. Open Companion\Forever Pool Companion.exe. The app looks for WoW Forever
+   automatically. If the folder stays blank, open WoW Forever and click Scan,
+   or use Browse. Choose reporting categories and click Start guild sync.
+4. Review the saved characters and categories in the preview, then confirm.
+   The companion gets an upload token automatically using your latest
+   eligible character export. Sync resumes on future launches.
 5. Open the dashboard in a browser to see shared reports. The roster,
    progression, recipes and auction results are visible to visitors.
    Choose Auction prices and search for an item such as Thorium Bar.

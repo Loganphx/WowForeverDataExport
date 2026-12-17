@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
+using Microsoft.Win32;
 
 sealed class CompanionWindow : Form
 {
@@ -77,12 +78,12 @@ sealed class CompanionWindow : Form
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        Row("API address", server);
-        Row("Guild", guild);
-        Row("Access token", token);
-        Row("Guild character (optional)", guildCharacter);
         if (!hostedOnly)
         {
+            Row("API address", server);
+            Row("Guild", guild);
+            Row("Access token", token);
+            Row("Guild character (optional)", guildCharacter);
             Row("Character", character);
             var load = new Button { Text = "Load characters", AutoSize = true };
             load.Click += async delegate { await LoadCharacters(); };
@@ -174,10 +175,11 @@ sealed class CompanionWindow : Form
         if (hostedOnly)
         {
             var bundledAddress = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dashboard-url.txt");
-            server.Text = File.Exists(bundledAddress) ? File.ReadAllText(bundledAddress).Trim() : "";
+            server.Text = File.Exists(bundledAddress) ? File.ReadAllText(bundledAddress).Trim() :
+                "https://stood-in-fire-pool.onrender.com";
         }
         output.Text = (hostedOnly
-            ? "Enter your guild dashboard URL and invite token. Choose your WoW folder and click Start guild sync."
+            ? "Click Start guild sync once your WoW folder is filled in. Review what you want to share, then confirm."
             : "Choose Auto sync all for this PC, or enter the hosted dashboard address and invite token for guild sync.")
             + Environment.NewLine;
         Controls.Add(output);
@@ -202,6 +204,7 @@ sealed class CompanionWindow : Form
         {
             if (atSignIn && File.Exists(guildProfilePath)) WindowState = FormWindowState.Minimized;
             if (!await RestoreGuildProfile() && !hostedOnly) await RestoreLocalProfile();
+            if (!quitting && string.IsNullOrWhiteSpace(wowFolder.Text)) FillWowFolder();
         };
         FormClosing += delegate
         {
@@ -222,18 +225,7 @@ sealed class CompanionWindow : Form
         categories.Single(box => box.Text == "Travel").Checked = true;
         try
         {
-            if (!File.Exists(profilePath))
-            {
-                for (var directory = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-                    directory != null; directory = directory.Parent)
-                    if (directory.Name.Equals("_forever_", StringComparison.OrdinalIgnoreCase) &&
-                        Directory.Exists(Path.Combine(directory.FullName, "WTF", "Account")))
-                    {
-                        wowFolder.Text = directory.FullName;
-                        break;
-                    }
-                return;
-            }
+            if (!File.Exists(profilePath)) return;
             var profile = json.Deserialize<LocalProfile>(File.ReadAllText(profilePath));
             wowFolder.Text = profile.Folder;
             guild.Text = profile.Guild;
@@ -252,26 +244,41 @@ sealed class CompanionWindow : Form
         {
             var profile = json.Deserialize<GuildProfile>(File.ReadAllText(guildProfilePath));
             wowFolder.Text = profile.Folder;
-            server.Text = profile.Address;
-            guild.Text = profile.Guild;
+            RestoreGuildCategories(profile.Categories);
+            if (hostedOnly)
+            {
+                if (!string.Equals((profile.Address ?? "").TrimEnd('/'), server.Text.TrimEnd('/'), StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(guild.Text, profile.Guild, StringComparison.OrdinalIgnoreCase))
+                {
+                    Append("Your existing profile uses another dashboard. Click Start guild sync to review sharing with this guild.");
+                    return true;
+                }
+            }
+            else
+            {
+                server.Text = profile.Address;
+                guild.Text = profile.Guild;
+            }
             guildCharacter.Text = profile.CharacterName ?? "";
             token.Text = Encoding.UTF8.GetString(ProtectedData.Unprotect(
                 Convert.FromBase64String(profile.ProtectedToken), null, DataProtectionScope.CurrentUser));
-            RestoreGuildCategories(profile.Categories);
             if (profile.Resume) await RunGuildSync(true);
         }
         catch (Exception error) { if (!quitting) Append("Guild profile: " + error.Message); }
         return true;
     }
 
-    string[] GuildSettings()
+    string[] GuildSettings(bool requireToken = true)
     {
         Uri origin;
         if (!Uri.TryCreate(server.Text.Trim(), UriKind.Absolute, out origin) ||
             origin.Scheme != "https" || origin.UserInfo.Length != 0 || origin.AbsolutePath != "/" ||
-            origin.Query.Length != 0 || origin.Fragment.Length != 0 ||
-            string.IsNullOrWhiteSpace(token.Text) || string.IsNullOrWhiteSpace(guild.Text))
-            throw new InvalidOperationException("Enter the HTTPS guild dashboard address, guild name and your member invite token.");
+            origin.Query.Length != 0 || origin.Fragment.Length != 0 || string.IsNullOrWhiteSpace(guild.Text))
+            throw new InvalidOperationException(hostedOnly ? "The companion's guild dashboard address is invalid." :
+                "Enter the HTTPS guild dashboard address and guild name.");
+        if (requireToken && string.IsNullOrWhiteSpace(token.Text))
+            throw new InvalidOperationException(hostedOnly ? "Start guild sync first to set up uploads." :
+                "Enter your member upload token.");
         return new[] { wowFolder.Text.Trim(), guild.Text.Trim(), origin.GetLeftPart(UriPartial.Authority) };
     }
 
@@ -282,7 +289,7 @@ sealed class CompanionWindow : Form
         SetBusy(true, false);
         try
         {
-            var settings = GuildSettings();
+            var settings = GuildSettings(resume || !hostedOnly);
             if (selected.Length == 0) throw new InvalidOperationException("Choose the categories to share.");
             FindExports(settings[0]);
             if (!resume)
@@ -298,6 +305,12 @@ sealed class CompanionWindow : Form
                     location,
                     "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
+                if (hostedOnly && string.IsNullOrWhiteSpace(token.Text))
+                {
+                    Append("Setting up guild uploads...");
+                    await EnrollForGuildSync(settings, selected);
+                    if (quitting) return;
+                }
                 var protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(token.Text.Trim()), null,
                     DataProtectionScope.CurrentUser);
                 Directory.CreateDirectory(Path.GetDirectoryName(guildProfilePath));
@@ -314,6 +327,31 @@ sealed class CompanionWindow : Form
         }
         catch (Exception error) { if (!quitting) Append(error.Message); }
         finally { if (!quitting) SetBusy(false, false); }
+    }
+
+    async Task EnrollForGuildSync(string[] fields, string[] selected)
+    {
+        var start = CreateWorker(new[] { "guild-enroll" }.Concat(fields).Concat(selected));
+        using (var process = Process.Start(start))
+        {
+            worker = process;
+            try
+            {
+                process.StandardInput.Close();
+                var stdout = process.StandardOutput.ReadToEndAsync();
+                var stderr = process.StandardError.ReadToEndAsync();
+                await Task.Run(() => process.WaitForExit());
+                if (quitting) return;
+                if (process.ExitCode != 0)
+                {
+                    var failure = (await stderr).Trim();
+                    throw new InvalidOperationException(string.IsNullOrEmpty(failure) ?
+                        "Guild upload setup failed. Try starting guild sync again." : failure);
+                }
+                token.Text = (await stdout).Trim();
+            }
+            finally { worker = null; }
+        }
     }
 
     async Task RevokeGuildData()
@@ -543,6 +581,7 @@ sealed class CompanionWindow : Form
 
     async Task ScanWowFolder()
     {
+        if (string.IsNullOrWhiteSpace(wowFolder.Text) && !FillWowFolder()) return;
         ClearExports();
         try
         {
@@ -557,6 +596,92 @@ sealed class CompanionWindow : Form
         {
             Append(error.Message);
         }
+    }
+
+    bool FillWowFolder()
+    {
+        var found = DiscoverWowFolder();
+        if (found == null)
+        {
+            Append("Could not identify one WoW Forever folder. Open WoW Forever and click Scan, or choose the folder with Browse.");
+            return false;
+        }
+        wowFolder.Text = found;
+        Append("WoW Forever folder found: " + found);
+        return true;
+    }
+
+    static string DiscoverWowFolder()
+    {
+        var running = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var process in Process.GetProcessesByName("Wow"))
+        {
+            using (process)
+            {
+                try
+                {
+                    var folder = Path.GetDirectoryName(process.MainModule.FileName);
+                    if (IsForeverClient(folder)) running.Add(folder);
+                }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+        }
+        if (running.Count != 0) return running.Count == 1 ? running.First() : null;
+
+        for (var directory = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            directory != null; directory = directory.Parent)
+            if (IsForeverClient(directory.FullName)) return directory.FullName;
+
+        var roots = new System.Collections.Generic.List<string>();
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                using (var wow = machine.OpenSubKey(@"SOFTWARE\Blizzard Entertainment\World of Warcraft"))
+                    if (wow != null) roots.Add(wow.GetValue("InstallPath") as string);
+            }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        foreach (var special in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            var programs = Environment.GetFolderPath(special);
+            if (!string.IsNullOrEmpty(programs)) roots.Add(Path.Combine(programs, "World of Warcraft"));
+        }
+        foreach (var drive in DriveInfo.GetDrives().Where(drive => drive.DriveType == DriveType.Fixed))
+        {
+            roots.Add(Path.Combine(drive.Name, "World of Warcraft"));
+            roots.Add(Path.Combine(drive.Name, "Wow", "World of Warcraft"));
+            roots.Add(Path.Combine(drive.Name, "Games", "World of Warcraft"));
+        }
+        return FindSingleForeverClient(roots);
+    }
+
+    static string FindSingleForeverClient(System.Collections.Generic.IEnumerable<string> roots)
+    {
+        var matches = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots.Where(path => !string.IsNullOrWhiteSpace(path)))
+        {
+            try
+            {
+                var path = Path.GetFullPath(root.Trim().Trim('"')).TrimEnd(Path.DirectorySeparatorChar);
+                var forever = IsForeverClient(path) ? path : Path.Combine(path, "_forever_");
+                if (IsForeverClient(forever)) matches.Add(forever);
+            }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+            catch (PathTooLongException) { }
+        }
+        return matches.Count == 1 ? matches.First() : null;
+    }
+
+    static bool IsForeverClient(string folder)
+    {
+        return string.Equals(Path.GetFileName(folder), "_forever_", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(folder, "Wow.exe"));
     }
 
     static SavedCharacter[] FindExports(string folder)

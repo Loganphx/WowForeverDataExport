@@ -5,7 +5,7 @@ using System.Text.Json;
 
 if (args.Length >= 4 && args[0] is "local-auto" or "local-revoke")
     return await AutoSync(args[1], args[2], args.Skip(3).ToHashSet(StringComparer.Ordinal), args[0]);
-if (args.Length >= 5 && args[0] is "guild-preview" or "guild-auto" or "guild-revoke")
+if (args.Length >= 5 && args[0] is "guild-preview" or "guild-enroll" or "guild-auto" or "guild-revoke")
 {
     if (!TryServer(args[3], out var api) || api.UserInfo.Length != 0 ||
         api.AbsolutePath != "/" || api.Query.Length != 0 || api.Fragment.Length != 0)
@@ -253,10 +253,13 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
     var wantedCharacter = remote is null ? null : Environment.GetEnvironmentVariable("FOREVER_POOL_GUILD_CHARACTER")?.Trim();
     bool Matches(string name) => string.IsNullOrEmpty(wantedCharacter) ||
         string.Equals(name, wantedCharacter, StringComparison.OrdinalIgnoreCase);
-    if (mode == "guild-preview")
+    if (mode is "guild-preview" or "guild-enroll")
     {
+        var enrolling = mode == "guild-enroll";
+        var paths = ExportPaths(accounts!);
+        IEnumerable<string> candidates = enrolling ? paths.OrderByDescending(File.GetLastWriteTimeUtc) : paths;
         var included = 0;
-        foreach (var path in ExportPaths(accounts!))
+        foreach (var path in candidates)
         {
             try
             {
@@ -264,13 +267,15 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                 if (export is null || !Matches(export.Value.Name)) continue;
                 var sections = BuildSections(export.Value.Data, selected, path, mastercraft);
                 if (sections.Count == 0) continue;
+                if (enrolling)
+                    return await RequestUploadToken(remote!, guild, export.Value.Name, export.Value.Realm);
                 Console.WriteLine(JsonSerializer.Serialize(new { export.Value.Name, export.Value.Realm, sections },
                     new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
                 included++;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException)
             {
-                Console.Error.WriteLine("Preview skipped a file: " + error.Message);
+                if (!enrolling) Console.Error.WriteLine("Preview skipped a file: " + error.Message);
             }
         }
         if (included > 0) return 0;
@@ -539,6 +544,42 @@ static HttpClient CreateClient(Uri server)
     };
     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
     return client;
+}
+
+static async Task<int> RequestUploadToken(Uri server, string guild, string name, string realm)
+{
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(15), BaseAddress = server
+    };
+    try
+    {
+        using var response = await client.PostAsJsonAsync($"/api/guilds/{Uri.EscapeDataString(guild)}/upload-tokens",
+            new { characterName = name, realm });
+        if (!response.IsSuccessStatusCode)
+        {
+            Console.Error.WriteLine($"The dashboard could not issue an upload token (HTTP {(int)response.StatusCode}). Try starting guild sync again.");
+            return 1;
+        }
+
+        var issued = await response.Content.ReadFromJsonAsync<JsonElement>();
+        if (issued.ValueKind == JsonValueKind.Object && issued.TryGetProperty("token", out var value) &&
+            value.ValueKind == JsonValueKind.String && value.GetString() is { Length: 67 } token &&
+            token.StartsWith("fp_", StringComparison.Ordinal) && token.Skip(3).All(Uri.IsHexDigit))
+        {
+            // This command's stdout is read privately by the desktop app.
+            Console.WriteLine(token);
+            return 0;
+        }
+    }
+    catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException)
+    {
+        Console.Error.WriteLine("Could not reach the dashboard to set up uploads. Try starting guild sync again.");
+        return 1;
+    }
+    catch (JsonException) { }
+    Console.Error.WriteLine("The dashboard returned an invalid upload token response.");
+    return 1;
 }
 
 static Dictionary<object, object?>? ReadExport(string path)
