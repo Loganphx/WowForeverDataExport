@@ -174,7 +174,13 @@ The API confirms that credential before serving adapter reads and blocks its mut
     & $dotnet build mcp
     python tests/mcp_acceptance.py
 
-The test starts disposable local services on ports 5090, 5112 and 5113 and uses synthetic data. Live ChatGPT and Dot verification is pending. This increment stays on the local machine.
+The test starts disposable local services on ports 5090, 5112 and 5113 and uses synthetic data.
+
+### Hosted MCP for ChatGPT
+
+The public Render dashboard serves Streamable HTTP at `https://stood-in-fire-pool.onrender.com/mcp`. In a ChatGPT workspace that allows custom MCP servers, open **Plugins → Add custom MCP server**. Use **Forever Pool** for the name, the endpoint above for the URL, and **No authentication**. The hosted adapter only reads the configured public guild API. It offers auction quotes, listing depth, price history, market alerts, crafting opportunities, learned recipe search, and pooled loot. The private and local adapters above are configured separately.
+
+The server answers requests from the client. It does not run background scans or send notifications. Choose the app in a chat or agent that supports custom MCP tools and ask for the current US PvP market alerts. Empty results mean the guild has not shared observations that meet the filter or alert requirements.
 
 Hover over, focus, or tap an item slot for the stack, location, and available Warcraft DB details. Escape or a click outside dismisses the tooltip.
 

@@ -1,6 +1,8 @@
 **
 !api/
 !api/**
+!mcp/
+!mcp/**
 !shared/
 !shared/ReportCategories.cs
 !Dockerfile

@@ -220,6 +220,46 @@ for name, status in (("Partial", "partial"), ("Stale", "stale"), ("Unobserved", 
     assert craft["materialCost"] is None and craft["reagents"][0]["status"] == status
 assert crafts["Insufficient reagent"]["reagents"][0]["estimate"]["missingUnits"] == 16
 assert call(guild + opportunities.replace(quote(market), quote(other_market)))["alerts"] == []
+
+
+def mcp(method, params, *, origin=None, status=200):
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+               "MCP-Protocol-Version": "2025-11-25"}
+    if origin:
+        headers["Origin"] = origin
+    message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    request = Request(root + "/mcp", json.dumps(message).encode(), headers, method="POST")
+    try:
+        response = urlopen(request, timeout=6)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == status
+        if status != 200:
+            return None
+        body = response.read().decode()
+        if response.headers.get("Content-Type", "").startswith("text/event-stream"):
+            body = next(line[6:] for line in body.splitlines() if line.startswith("data: "))
+        return json.loads(body)
+
+
+def mcp_tool(name, arguments):
+    return mcp("tools/call", {"name": name, "arguments": arguments})
+
+
+mcp("tools/list", {}, origin="https://other.example", status=403)
+tool_list = mcp("tools/list", {}, origin="https://chatgpt.com")["result"]["tools"]
+assert {tool["name"] for tool in tool_list} == {"get_auction_price", "get_auction_history", "get_auction_listings",
+    "get_market_alerts", "get_crafting_opportunities", "find_crafter", "find_loot"}
+assert all(tool["annotations"]["readOnlyHint"] is True for tool in tool_list)
+alerts_mcp = mcp_tool("get_market_alerts", {"market": market})["result"]["structuredContent"]
+assert alerts_mcp["guild"] == "Stood In Fire" and alerts_mcp["data"]["alerts"] == view["alerts"]
+crafts_mcp = mcp_tool("get_crafting_opportunities", {"market": market,
+    "characterId": opportunity_reporter["id"], "outputItemId": 2002})["result"]["structuredContent"]["data"]["crafts"]
+assert next(craft for craft in crafts_mcp if craft["name"] == "Priced craft")["materialCost"] == 240
+assert mcp_tool("get_inventory", {"characterId": opportunity_reporter["id"]}).get("error")
+print("PASS public Streamable HTTP MCP, fixed guild, scoped reads, and browser Origin guard")
+
 call("/api/guilds/other/market/opportunities", status=401)
 revoked = call(opportunity_character + "/sharing/auction", token=first["token"], method="PUT",
                payload={"enabled": False, "generation": opportunity_gen})

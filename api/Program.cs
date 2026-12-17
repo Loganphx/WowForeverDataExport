@@ -38,6 +38,9 @@ builder.Services.AddHttpClient("armory", client =>
 builder.Services.AddSingleton<ArmoryMedia>();
 
 var localAuto = builder.Configuration.GetValue<bool>("LocalAuto");
+var publicMcpOrigin = builder.Configuration["PublicMcpApiOrigin"];
+var publicMcpEnabled = !localAuto && !string.IsNullOrWhiteSpace(publicGuild) && !string.IsNullOrWhiteSpace(publicMcpOrigin);
+if (publicMcpEnabled) PublicPoolMcp.Add(builder.Services, publicMcpOrigin!, publicGuild!);
 var localGuild = builder.Configuration["LocalGuild"] ?? "Stood In Fire";
 var localMember = new Member(localGuild, "local", "");
 var localCharacters = new ConcurrentDictionary<string, Character>();
@@ -116,6 +119,7 @@ if (!localAuto)
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();
+if (publicMcpEnabled) PublicPoolMcp.Map(app);
 app.MapGet("/healthz", () => Results.Ok());
 app.MapGet("/api/dashboard", () => Results.Ok(new
 {

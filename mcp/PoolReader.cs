@@ -8,18 +8,22 @@ sealed class PoolReader : IDisposable
     readonly HttpClient client;
     readonly string prefix;
     readonly bool local;
+    readonly bool publicOnly;
     public string Guild { get; }
 
-    public PoolReader()
+    public PoolReader() : this(Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_API") ?? "http://127.0.0.1:5089",
+        Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_GUILD")?.Trim() ?? "Stood In Fire",
+        Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_READER_TOKEN"), false) { }
+
+    internal PoolReader(string address, string guild, string? token, bool publicOnly)
     {
-        var address = Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_API") ?? "http://127.0.0.1:5089";
-        var token = Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_READER_TOKEN");
-        Guild = Environment.GetEnvironmentVariable("FOREVER_POOL_MCP_GUILD")?.Trim() ?? "Stood In Fire";
+        Guild = guild;
+        this.publicOnly = publicOnly;
         if (Guild.Length == 0 || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
             uri.UserInfo.Length != 0 || uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0)
             throw new InvalidOperationException("Set FOREVER_POOL_MCP_API to the API origin and FOREVER_POOL_MCP_GUILD to a guild name.");
 
-        local = string.IsNullOrWhiteSpace(token);
+        local = !publicOnly && string.IsNullOrWhiteSpace(token);
         var loopback = uri.Scheme == "http" && uri.Host == "127.0.0.1";
         if ((local && !loopback) || (!local && !loopback && uri.Scheme != "https"))
             throw new InvalidOperationException("Token-free MCP requires a 127.0.0.1 HTTP API. A private API requires HTTPS or loopback and a dedicated reader token.");
@@ -29,7 +33,7 @@ sealed class PoolReader : IDisposable
             BaseAddress = uri,
             Timeout = TimeSpan.FromSeconds(15)
         };
-        if (!local) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (!local && !publicOnly) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         prefix = "/api/guilds/" + Uri.EscapeDataString(Guild);
     }
 
@@ -37,11 +41,14 @@ sealed class PoolReader : IDisposable
     {
         try
         {
-            var access = await Get(local ? "/local/status" : "/mcp/access", cancellationToken);
-            var expected = local ? "forever-pool-local" : "forever-pool-reader";
-            if (access.ValueKind != JsonValueKind.Object || !access.TryGetProperty("mode", out var mode) ||
-                mode.ValueKind != JsonValueKind.String || mode.GetString() != expected)
-                throw new McpException("The API did not confirm the configured access mode.");
+            if (!publicOnly)
+            {
+                var access = await Get(local ? "/local/status" : "/mcp/access", cancellationToken);
+                var expected = local ? "forever-pool-local" : "forever-pool-reader";
+                if (access.ValueKind != JsonValueKind.Object || !access.TryGetProperty("mode", out var mode) ||
+                    mode.ValueKind != JsonValueKind.String || mode.GetString() != expected)
+                    throw new McpException("The API did not confirm the configured access mode.");
+            }
 
             return new PoolResult(Guild, await Get(path, cancellationToken));
         }

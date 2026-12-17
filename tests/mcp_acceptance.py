@@ -105,6 +105,7 @@ with ExitStack() as stack:
     launch(stack, [dotnet, api_dll, "--urls", private_url], env=env, cwd=root / "api")
     read_headers = {"Authorization": "Bearer " + reader_token}
     wait(lambda: request(private_url + guild + "/mcp/access", headers=read_headers))
+    request(private_url + "/mcp", rpc_message("initialize", init, 1), "POST", expected=404)
     subprocess.run([sys.executable, str(root / "tests" / "acceptance.py"), "--url", private_url, "--seed-only"],
                    check=True, env=env)
     attempt = private_url + guild + "/characters/us-pvp%3Asample-a/sharing/bags"

@@ -85,7 +85,8 @@ def main():
     if postgres:
         with service(5115, guild) as origin:
             test("guild_acceptance.py", "--url", origin, "--verify-persisted", env=guild)
-    public = dict(guild, PublicDashboardGuild="Stood In Fire", TokenRequestsGuild="Stood In Fire")
+    public = dict(guild, PublicDashboardGuild="Stood In Fire", TokenRequestsGuild="Stood In Fire",
+                  PublicMcpApiOrigin="http://127.0.0.1:5116")
     with service(5116, public) as origin:
         test("public_dashboard.py", "--url", origin, "--bundle", guild_bundle, env=public)
 

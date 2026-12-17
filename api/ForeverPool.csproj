@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Npgsql" Version="8.0.3" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../mcp/ForeverPool.Mcp.csproj" /></ItemGroup>
   <ItemGroup><Compile Include="../shared/ReportCategories.cs" Link="ReportCategories.cs" /></ItemGroup>
 </Project>
 
