@@ -44,6 +44,44 @@ public static class PublicPoolMcp
 [McpServerToolType]
 sealed class PublicPoolTools(PoolReader pool)
 {
+    [McpServerTool(Name = "get_guild_members_online", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Get the member names and online count at the latest guild presence observation. The timestamp and stale flag describe freshness. An unknown count means no presence report is available. Optionally filter by exact realm name.")]
+    public async Task<PoolResult> GetGuildMembersOnline(CancellationToken cancellationToken, string? realm = null)
+    {
+        var result = await pool.Read("/presence", cancellationToken);
+        var latest = LatestPresence(result.Data, realm, "observedAt");
+        var observedAt = latest?.GetProperty("observedAt").GetDateTimeOffset();
+        var members = latest?.GetProperty("online");
+        return result with { Data = JsonSerializer.SerializeToElement(new
+        {
+            realm = latest?.GetProperty("realm").GetString() ?? realm,
+            onlineCount = members?.GetArrayLength(), onlineMembers = members, observedAt,
+            syncedAt = latest?.GetProperty("syncedAt").GetDateTimeOffset(),
+            stale = observedAt.HasValue ? observedAt.Value < DateTimeOffset.UtcNow.AddMinutes(-3) : (bool?)null
+        }) };
+    }
+
+    [McpServerTool(Name = "get_total_guild_members", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Count characters in the latest shared full guild roster, including offline members. An unknown count means no full roster has been shared. Optionally filter by exact realm name.")]
+    public async Task<PoolResult> GetTotalGuildMembers(CancellationToken cancellationToken, string? realm = null)
+    {
+        var result = await pool.Read("/presence", cancellationToken);
+        var latest = LatestPresence(result.Data, realm, "rosterObservedAt");
+        return result with { Data = JsonSerializer.SerializeToElement(new
+        {
+            realm = latest?.GetProperty("realm").GetString() ?? realm,
+            totalMembers = latest?.GetProperty("members").GetArrayLength(),
+            rosterObservedAt = latest?.GetProperty("rosterObservedAt").GetDateTimeOffset()
+        }) };
+    }
+
+    static JsonElement? LatestPresence(JsonElement reports, string? realm, string timestamp) => reports.EnumerateArray()
+        .Where(report => (string.IsNullOrWhiteSpace(realm) ||
+            string.Equals(report.GetProperty("realm").GetString(), realm.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            report.GetProperty(timestamp).ValueKind == JsonValueKind.String)
+        .OrderByDescending(report => report.GetProperty(timestamp).GetDateTimeOffset())
+        .Select(report => (JsonElement?)report).FirstOrDefault();
+
     [McpServerTool(Name = "get_auction_price", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
     [Description("Read shared Mastercraft and TSM prices for an item name or item ID. Quote kinds and known observation ages are labeled.")]
     public Task<PoolResult> GetAuctionPrice(string item, CancellationToken cancellationToken, string? market = null) =>

@@ -250,7 +250,8 @@ def mcp_tool(name, arguments):
 mcp("tools/list", {}, origin="https://other.example", status=403)
 tool_list = mcp("tools/list", {}, origin="https://chatgpt.com")["result"]["tools"]
 assert {tool["name"] for tool in tool_list} == {"get_auction_price", "get_auction_history", "get_auction_listings",
-    "get_market_alerts", "get_crafting_opportunities", "find_crafter", "find_loot"}
+    "get_market_alerts", "get_crafting_opportunities", "find_crafter", "find_loot",
+    "get_guild_members_online", "get_total_guild_members"}
 assert all(tool["annotations"]["readOnlyHint"] is True for tool in tool_list)
 alerts_mcp = mcp_tool("get_market_alerts", {"market": market})["result"]["structuredContent"]
 assert alerts_mcp["guild"] == "Stood In Fire" and alerts_mcp["data"]["alerts"] == view["alerts"]
@@ -259,6 +260,65 @@ crafts_mcp = mcp_tool("get_crafting_opportunities", {"market": market,
 assert next(craft for craft in crafts_mcp if craft["name"] == "Priced craft")["materialCost"] == 240
 assert mcp_tool("get_inventory", {"characterId": opportunity_reporter["id"]}).get("error")
 print("PASS public Streamable HTTP MCP, fixed guild, scoped reads, and browser Origin guard")
+
+presence_realm = "US PvP Presence Fixture"
+presence_filter = {"realm": presence_realm.lower()}
+
+
+def presence_tool(name):
+    result = mcp_tool(name, presence_filter)["result"]["structuredContent"]
+    assert result["guild"] == "Stood In Fire"
+    return result["data"]
+
+
+online_tool = "get_guild_members_online"
+total_tool = "get_total_guild_members"
+assert presence_tool(online_tool)["onlineCount"] is None
+assert presence_tool(total_tool)["totalMembers"] is None
+presence_report = call(guild + "/reporting/characters", token=first["token"], method="PUT", payload={
+    "guid": "Player-mcp-presence-fixture", "realm": presence_realm, "name": "Presence Fixture",
+    "categories": ["presence"]})
+presence_character = guild + "/characters/" + quote(presence_report["id"], safe="")
+presence_generation = presence_report["generation"]
+roster_report = call(guild + "/reporting/characters", token=second["token"], method="PUT", payload={
+    "guid": "Player-mcp-roster-fixture", "realm": presence_realm, "name": "Roster Fixture",
+    "categories": ["presence"]})
+roster_character = guild + "/characters/" + quote(roster_report["id"], safe="")
+
+
+def send_presence(observed, online, members=None):
+    report = {"guild": "Stood In Fire", "realm": presence_realm, "online": online, "changes": []}
+    if members is not None:
+        report["members"] = members
+    path, token, generation = (presence_character, first["token"], presence_generation) if members is None else (
+        roster_character, second["token"], roster_report["generation"])
+    result = call(path + "/snapshot", token=token, method="PUT", payload={
+        "version": 1, "generation": generation,
+        "sections": {"presence": {"observedAt": observed.isoformat(), "data": report}}})
+    assert result["accepted"] == ["presence"]
+
+
+send_presence(now - timedelta(minutes=6), ["Fixture One"])
+online = presence_tool(online_tool)
+assert online["onlineCount"] == 1 and online["onlineMembers"] == ["Fixture One"]
+assert online["observedAt"] and online["syncedAt"] and online["stale"] is True
+assert presence_tool(total_tool)["totalMembers"] is None
+send_presence(now - timedelta(minutes=5), ["Fixture One"], [
+    {"name": "Fixture One", "level": 60, "class": "Mage", "online": True},
+    {"name": "Fixture Two", "level": 55, "class": "Warrior", "online": False}])
+send_presence(now, [])
+online = presence_tool(online_tool)
+total = presence_tool(total_tool)
+assert online["onlineCount"] == 0 and online["onlineMembers"] == [] and online["stale"] is False
+assert total["totalMembers"] == 2 and total["rosterObservedAt"] < online["observedAt"]
+call(presence_character + "/sharing/presence", token=first["token"], method="PUT",
+     payload={"enabled": False, "generation": presence_generation})
+assert presence_tool(online_tool)["onlineCount"] == 1
+call(roster_character + "/sharing/presence", token=second["token"], method="PUT",
+     payload={"enabled": False, "generation": roster_report["generation"]})
+assert presence_tool(online_tool)["onlineCount"] is None
+assert presence_tool(total_tool)["totalMembers"] is None
+print("PASS guild presence tools preserve unknown and zero, observation freshness, full roster totals and revocation")
 
 call("/api/guilds/other/market/opportunities", status=401)
 revoked = call(opportunity_character + "/sharing/auction", token=first["token"], method="PUT",
