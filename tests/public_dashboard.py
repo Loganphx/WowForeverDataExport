@@ -36,6 +36,7 @@ def call(path, *, token=None, payload=None, method="GET", status=200):
 
 
 assert call("/api/dashboard")["publicGuild"] == "Stood In Fire"
+assert call("/api/dashboard")["auctionScanVersion"] == 2
 assert isinstance(call(guild + "/presence"), list)
 assert isinstance(call(guild + "/market/prices?itemId=3858"), list)
 auction_items = call(guild + "/market/items")

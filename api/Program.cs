@@ -125,7 +125,8 @@ app.MapGet("/healthz", () => Results.Ok());
 app.MapGet("/api/dashboard", () => Results.Ok(new
 {
     publicGuild = localAuto ? null : publicGuild,
-    tokenRequestsGuild = localAuto || !selfReporting ? null : enrollmentGuild
+    tokenRequestsGuild = localAuto || !selfReporting ? null : enrollmentGuild,
+    auctionScanVersion = 2
 }));
 if (!localAuto && selfReporting && !string.IsNullOrWhiteSpace(enrollmentGuild))
 {
