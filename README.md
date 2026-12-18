@@ -182,6 +182,8 @@ The public Render dashboard serves Streamable HTTP at `https://stood-in-fire-poo
 
 `get_guild_members_online` returns names, the count at observation, and a stale flag after three minutes. `get_total_guild_members` counts the latest complete shared roster, including offline characters. Both tools can filter by realm. Without a realm filter, each uses the newest applicable report. Counts are unknown when the required report is unavailable.
 
+The hosted MCP also exposes `get_guild_roster`, `get_guild_activity`, `list_characters`, `get_character_progression`, `get_character_appearance`, `get_gear_candidates`, `list_auction_items`, `find_crafters_by_output`, `get_crafting_estimate`, and `list_loot_names`. Character progression is limited to publicly shared XP, professions, recipes and quests. Private bag, bank, gold, equipment and travel reports require separate access and are unavailable through this public connection.
+
 The server answers requests from the client. It does not run background scans or send notifications. Choose the app in a chat or agent that supports custom MCP tools and ask for the current US PvP market alerts. Empty results mean the guild has not shared observations that meet the filter or alert requirements.
 
 Hover over, focus, or tap an item slot for the stack, location, and available Warcraft DB details. Escape or a click outside dismisses the tooltip.

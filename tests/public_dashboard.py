@@ -251,7 +251,9 @@ mcp("tools/list", {}, origin="https://other.example", status=403)
 tool_list = mcp("tools/list", {}, origin="https://chatgpt.com")["result"]["tools"]
 assert {tool["name"] for tool in tool_list} == {"get_auction_price", "get_auction_history", "get_auction_listings",
     "get_market_alerts", "get_crafting_opportunities", "find_crafter", "find_loot",
-    "get_guild_members_online", "get_total_guild_members"}
+    "get_guild_members_online", "get_total_guild_members", "get_guild_roster", "get_guild_activity",
+    "list_characters", "get_character_progression", "get_character_appearance", "get_gear_candidates",
+    "list_auction_items", "find_crafters_by_output", "get_crafting_estimate", "list_loot_names"}
 assert all(tool["annotations"]["readOnlyHint"] is True for tool in tool_list)
 alerts_mcp = mcp_tool("get_market_alerts", {"market": market})["result"]["structuredContent"]
 assert alerts_mcp["guild"] == "Stood In Fire" and alerts_mcp["data"]["alerts"] == view["alerts"]
@@ -259,6 +261,33 @@ crafts_mcp = mcp_tool("get_crafting_opportunities", {"market": market,
     "characterId": opportunity_reporter["id"], "outputItemId": 2002})["result"]["structuredContent"]["data"]["crafts"]
 assert next(craft for craft in crafts_mcp if craft["name"] == "Priced craft")["materialCost"] == 240
 assert mcp_tool("get_inventory", {"characterId": opportunity_reporter["id"]}).get("error")
+assert mcp_tool("find_material", {"itemId": 2001}).get("error")
+
+
+def tool_data(name, arguments=None):
+    result = mcp_tool(name, arguments or {})["result"]
+    assert not result.get("isError") and result["structuredContent"]["guild"] == "Stood In Fire"
+    return result["structuredContent"]["data"]
+
+
+assert any(row["id"] == opportunity_reporter["id"] for row in tool_data("list_characters"))
+progression = tool_data("get_character_progression", {"characterId": opportunity_reporter["id"]})
+assert {row["category"] for row in progression["sections"]} == {"xp", "professions", "quests", "recipes"}
+assert "reportedBy" not in progression
+recipes = tool_data("get_character_progression", {"characterId": opportunity_reporter["id"], "category": "recipes"})["sections"]
+assert len(recipes) == 1 and recipes[0]["status"] == "known" and len(recipes[0]["data"]) == 5
+assert mcp_tool("get_character_progression", {"characterId": created["id"], "category": "travel"})["result"]["isError"]
+assert mcp_tool("get_character_appearance", {"characterId": "missing"})["result"]["isError"]
+assert 2002 in tool_data("get_gear_candidates")["recipeOutputs"]
+assert tool_data("list_auction_items", {"type": "scans", "query": "2001"})["items"][0]["itemId"] == 2001
+assert tool_data("list_auction_items", {"type": "scans", "query": "2001", "offset": 1})["items"] == []
+historical = tool_data("get_auction_listings", {"itemId": 2001, "market": market,
+    "observedAtUnix": int((now - timedelta(hours=5)).timestamp())})
+assert historical["selected"]["variants"][0]["tiers"][0]["stackCopper"] == 120
+assert any(row["result"] for row in tool_data("find_crafters_by_output", {"outputItemId": 2002}))
+estimates = tool_data("get_crafting_estimate", {"outputItemId": 2002, "market": market})
+assert next(row for row in estimates["recipes"] if row["name"] == "Priced craft")["reagents"][0]["estimate"]["copper"] == 240
+assert tool_data("list_loot_names", {"type": "item", "query": "Pool Fixture Fang"})["items"] == []
 print("PASS public Streamable HTTP MCP, fixed guild, scoped reads, and browser Origin guard")
 
 presence_realm = "US PvP Presence Fixture"
@@ -286,8 +315,8 @@ roster_report = call(guild + "/reporting/characters", token=second["token"], met
 roster_character = guild + "/characters/" + quote(roster_report["id"], safe="")
 
 
-def send_presence(observed, online, members=None):
-    report = {"guild": "Stood In Fire", "realm": presence_realm, "online": online, "changes": []}
+def send_presence(observed, online, members=None, changes=None):
+    report = {"guild": "Stood In Fire", "realm": presence_realm, "online": online, "changes": changes or []}
     if members is not None:
         report["members"] = members
     path, token, generation = (presence_character, first["token"], presence_generation) if members is None else (
@@ -306,11 +335,14 @@ assert presence_tool(total_tool)["totalMembers"] is None
 send_presence(now - timedelta(minutes=5), ["Fixture One"], [
     {"name": "Fixture One", "level": 60, "class": "Mage", "online": True},
     {"name": "Fixture Two", "level": 55, "class": "Warrior", "online": False}])
-send_presence(now, [])
+logoff = {"name": "Fixture One", "at": int(now.timestamp()), "online": False}
+send_presence(now, [], changes=[logoff])
 online = presence_tool(online_tool)
 total = presence_tool(total_tool)
 assert online["onlineCount"] == 0 and online["onlineMembers"] == [] and online["stale"] is False
 assert total["totalMembers"] == 2 and total["rosterObservedAt"] < online["observedAt"]
+assert len(presence_tool("get_guild_roster")["members"]) == 2
+assert presence_tool("get_guild_activity")["changes"] == [logoff]
 call(presence_character + "/sharing/presence", token=first["token"], method="PUT",
      payload={"enabled": False, "generation": presence_generation})
 assert presence_tool(online_tool)["onlineCount"] == 1
@@ -318,6 +350,8 @@ call(roster_character + "/sharing/presence", token=second["token"], method="PUT"
      payload={"enabled": False, "generation": roster_report["generation"]})
 assert presence_tool(online_tool)["onlineCount"] is None
 assert presence_tool(total_tool)["totalMembers"] is None
+assert presence_tool("get_guild_roster")["members"] is None
+assert presence_tool("get_guild_activity")["changes"] is None
 print("PASS guild presence tools preserve unknown and zero, observation freshness, full roster totals and revocation")
 
 call("/api/guilds/other/market/opportunities", status=401)
