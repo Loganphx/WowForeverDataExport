@@ -154,7 +154,7 @@ local function capture(automatic, only)
     end
     if not only and export.liveEnabled then
         -- Resend last observations so a missed screen frame can recover without changing timestamps.
-        addon.publishLive(export, { "presence", "travel" })
+        addon.publishLive(export, { "presence", "travel", "auction" })
     else
         addon.publishLive(export, captured)
     end
@@ -177,6 +177,14 @@ SlashCmdList.FOREVERPOOL = function(command)
         if not export then report("Character GUID unavailable."); return end
         export.name, export.realm = UnitName("player"), GetRealmName()
         addon.startAuctionScan(command:match("^scan%s+(.+)$"), export, report)
+        return
+    end
+    if command == "autoscan on" or command == "autoscan off" then
+        local export = currentExport()
+        if not export then report("Character GUID unavailable."); return end
+        export.autoAuction = command == "autoscan on"
+        addon.refreshPanel()
+        report(export.autoAuction and "Automatic auction scans enabled." or "Automatic auction scans disabled.")
         return
     end
     if command == "live on" or command == "live off" then

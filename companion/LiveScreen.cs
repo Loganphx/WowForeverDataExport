@@ -48,13 +48,14 @@ sealed class LiveScreen
         if (page == 0)
         {
             if (receiving.Count >= 4) receiving.Clear();
-            receiving[id] = new Assembly(new MemoryStream(), count, hash, 0);
+            receiving[id] = new Assembly(new MemoryStream(), count, hash, 0, Stopwatch.GetTimestamp());
         }
         if (!receiving.TryGetValue(id, out var assembly)) return;
         if (assembly.NextPage != page || assembly.Pages != count || assembly.Hash != hash ||
             assembly.Bytes.Length + length > MaxBytes)
         {
             receiving.Remove(id);
+            Console.WriteLine($"Trace sync: live relay incomplete after {assembly.NextPage}/{assembly.Pages} pages, {Stopwatch.GetElapsedTime(assembly.Started).TotalMilliseconds:F0} ms");
             return;
         }
         assembly.Bytes.Write(packet, Header, length);
@@ -74,8 +75,11 @@ sealed class LiveScreen
         if ((b << 16 | a) != hash) return;
         try
         {
+            var transfer = Stopwatch.GetElapsedTime(assembly.Started);
+            var parse = Stopwatch.StartNew();
             var export = new SavedVariables(utf8.GetString(content)).Read();
             if (export is null) return;
+            Console.WriteLine($"Trace sync: live relay {content.Length} bytes, {assembly.Pages} pages, {transfer.TotalMilliseconds:F0} ms transfer, {parse.ElapsedMilliseconds} ms parse");
             while (received.Count >= 128) received.TryDequeue(out _);
             received.Enqueue(export);
         }
@@ -83,7 +87,7 @@ sealed class LiveScreen
             System.Text.RegularExpressions.RegexMatchTimeoutException) { }
     }
 
-    record Assembly(MemoryStream Bytes, int Pages, uint Hash, int NextPage);
+    record Assembly(MemoryStream Bytes, int Pages, uint Hash, int NextPage, long Started);
 
     static byte[]? ReadScreen()
     {

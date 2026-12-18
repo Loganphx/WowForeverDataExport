@@ -887,6 +887,20 @@ sealed class CompanionWindow : Form
 
     void Append(string text)
     {
+        if (text.StartsWith("Trace sync: ", StringComparison.Ordinal))
+        {
+            try
+            {
+                var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ForeverPool");
+                Directory.CreateDirectory(folder);
+                var file = Path.Combine(folder, "sync-trace.log");
+                if (File.Exists(file) && new FileInfo(file).Length > 1024 * 1024)
+                    File.WriteAllText(file, "");
+                File.AppendAllText(file, DateTimeOffset.Now.ToString("o") + " " + text + Environment.NewLine);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         if (output.TextLength > 150000) output.Clear();
         output.AppendText(text + Environment.NewLine);
     }

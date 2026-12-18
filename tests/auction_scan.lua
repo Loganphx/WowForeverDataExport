@@ -138,4 +138,31 @@ eventHandler(nil, "REPLICATE_ITEM_LIST_UPDATE")
 advance(2.1)
 assert(previous == export.auction and messages[#messages]:match("row count changed"))
 assert(addon.auctionScanStatus.phase == "stopped" and addon.auctionScanStatus.message:match("row count changed"))
-print("PASS auction scan shows waiting, row progress, completion, partial results, cooldown, timeout and close")
+eventHandler(nil, "AUCTION_HOUSE_CLOSED")
+advance(900)
+addon.guildPresenceExport = function() return export end
+local published = false
+export.liveEnabled = true
+addon.publishLive = function(value, categories) published = value == export and categories[1] == "auction" end
+rowCount = 3
+mocks = { [0] = { id = 42, price = 100, size = 1 }, { id = 3858, price = 250, size = 5 },
+    { id = 12359, price = 300, size = 2 } }
+eventHandler(nil, "AUCTION_HOUSE_SHOW")
+advance(1.1)
+eventHandler(nil, "REPLICATE_ITEM_LIST_UPDATE")
+advance(2.1)
+assert(export.auction.data.version == 2 and #export.auction.data.requestedItems == 3)
+assert(#export.auction.data.packedTiers == 3 and export.auction.data.packedTiers[2] == "3858/250/5/1/")
+assert(not export.auction.data.partial and published)
+local before = requests
+eventHandler(nil, "AUCTION_HOUSE_CLOSED")
+eventHandler(nil, "AUCTION_HOUSE_SHOW")
+advance(2)
+assert(requests == before)
+eventHandler(nil, "AUCTION_HOUSE_CLOSED")
+advance(900)
+export.autoAuction = false
+eventHandler(nil, "AUCTION_HOUSE_SHOW")
+advance(2)
+assert(requests == before)
+print("PASS automatic full auction scan, opt-out, live publication, timing, cooldown and partial results")

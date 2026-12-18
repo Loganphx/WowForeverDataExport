@@ -8,12 +8,15 @@ sealed class OpportunityAnalysis(IEnumerable<AuctionObservation> scans, DateTime
     public const int AlertPercent = 20;
 
     readonly Dictionary<int, ItemScan[]> items = scans.Where(scan => scan.ObservedAt <= now)
-        .SelectMany(scan => scan.Scan.RequestedItems.Select(itemId => new
+        .SelectMany(scan =>
         {
-            ItemId = itemId,
-            Sample = new ItemScan(scan.ObservedAt, scan.Scan.Partial,
-                scan.Scan.Tiers.Where(tier => tier.ItemId == itemId).ToArray())
-        }))
+            var tiers = scan.Scan.Tiers.ToLookup(tier => tier.ItemId);
+            return scan.Scan.RequestedItems.Select(itemId => new
+            {
+                ItemId = itemId,
+                Sample = new ItemScan(scan.ObservedAt, scan.Scan.Partial, tiers[itemId].ToArray())
+            });
+        })
         .GroupBy(row => row.ItemId, row => row.Sample)
         .ToDictionary(group => group.Key, group => group.OrderByDescending(scan => scan.ObservedAt).ToArray());
 

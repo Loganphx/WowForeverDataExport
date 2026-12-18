@@ -17,6 +17,7 @@ end
 UIParent = { GetSize = function() return 960, 540 end,
     GetRight = function() return 960 end, GetBottom = function() return 0 end }
 function GetPhysicalScreenSize() return 1920, 1080 end
+function GetServerTime() return 101 end
 function CreateFrame()
     frame = region()
     frame.textures = {}
@@ -66,6 +67,15 @@ assert(readFrame().presence.data.online[1] == "Fixture")
 draw()
 local points = readFrame().travel.data
 assert(#points == 1 and points[1].mapId == 10 and points[1].x == 5000 and points[1].art == nil)
+ForeverPoolExport.auction = { observedAtUnix = 100, data = { version = 2, packedTiers = {"3858/100/1/2/"} } }
+addon.publishLive(ForeverPoolExport, { "auction", "presence" })
+draw()
+assert(readFrame().presence)
+draw()
+assert(readFrame().auction.data.packedTiers[1] == "3858/100/1/2/")
+addon.publishLive(ForeverPoolExport, { "auction" })
+draw()
+assert(not frame.visible)
 addon.moveLiveRelay()
 assert(frame.visible and frame.mouse)
 frame.right, frame.bottom = 600, 74

@@ -363,3 +363,36 @@ call(opportunity_character + "/sharing/recipes", token=first["token"], method="P
      payload={"enabled": False, "generation": revoked["generation"]})
 assert call(guild + opportunities)["crafts"] == []
 print("PASS opportunity alerts, market isolation, whole-stack inputs, price coverage and revocation")
+
+full_reporter = call(guild + "/reporting/characters", token=second["token"], method="PUT", payload={
+    "guid": "Player-full-scan-fixture", "realm": "US PvP", "name": "Full Scan Fixture", "categories": ["auction"]})
+full_path = guild + "/characters/" + quote(full_reporter["id"], safe="")
+full_market = "US PvP - Full Scan Fixture"
+items = list(range(21001, 21016))
+full_scan = {"version": 2, "market": full_market, "startedAtUnix": int(now.timestamp()) - 5,
+             "rowsReported": 15, "rowsRead": 15, "partial": False, "requestedItems": items,
+             "tiers": [], "packedTiers": [f"{item}/100/1/1/" for item in items]}
+with tempfile.TemporaryDirectory() as folder:
+    export = Path(folder) / "WTF/Account/Fixture/91/Full-Scan/SavedVariables/ForeverPool.lua"
+    export.parent.mkdir(parents=True)
+    def lua_value(value):
+        if isinstance(value, dict):
+            return "{" + ",".join(f"[{json.dumps(key)}]={lua_value(data)}" for key, data in value.items()) + "}"
+        if isinstance(value, list):
+            return "{" + ",".join(lua_value(data) for data in value) + "}"
+        return json.dumps(value)
+    export.write_text("ForeverPoolExport = " + lua_value({"version": 1, "guid": "Player-full-scan-fixture",
+        "name": "Full Scan", "realm": "US PvP", "auction": {"observedAtUnix": int(now.timestamp()), "data": full_scan}}),
+        encoding="utf-8")
+    preview = subprocess.check_output([dotnet_executable(), str(args.bundle / "Companion.dll"), "guild-preview",
+        folder, "Stood In Fire", root, "auction"], text=True, timeout=20)
+    assert json.loads(preview)["sections"]["auction"]["data"]["packedTiers"] == full_scan["packedTiers"]
+full_snapshot = {"version": 1, "generation": full_reporter["generation"], "sections": {
+    "auction": {"observedAt": now.isoformat(), "data": full_scan}}}
+call(full_path + "/snapshot", token=second["token"], method="PUT", payload=full_snapshot)
+full_listings = call(guild + f"/market/scans?itemId={items[-1]}&market=" + quote(full_market))
+assert full_listings["selected"]["variants"][0]["estimate"]["copper"] == 100
+assert set(items) <= {row["itemId"] for row in call(guild + "/market/items")["scans"]}
+full_scan["packedTiers"][0] = "broken"
+call(full_path + "/snapshot", token=second["token"], method="PUT", payload=full_snapshot, status=400)
+print("PASS compact full-market scan supports more than twelve items, validates data and retains exact tiers")

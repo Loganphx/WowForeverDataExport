@@ -6,6 +6,7 @@ local panel, timer, cells
 local moveLabel, moving
 local cellPixels, searchWidth, searchHeight = 2, 420, 240
 local pending, current = {}, nil
+local suspendedAuction, lastAuctionStamp, lastAuctionSend
 local sequence = math.random(1, 2000000000)
 
 local function serialize(value, parts)
@@ -106,10 +107,14 @@ end
 
 local function draw()
     if moving then return end
+    if current and current.category == "auction" and (pending.presence or pending.travel) then
+        suspendedAuction, current = current, nil
+    end
     if not current then
-        current = pending.presence or pending.travel
+        current = pending.presence or pending.travel or suspendedAuction or pending.auction
         if not current then panel:Hide(); return end
-        pending[current.category] = nil
+        if current == suspendedAuction then suspendedAuction = nil
+        else pending[current.category] = nil end
     end
     local message = current
     local first = message.page * payloadSize + 1
@@ -142,7 +147,8 @@ function addon.setLiveExport(enabled)
             if moving then panel:StopMovingOrSizing() end
             finishMove()
         end
-        pending, current = {}, nil
+        pending, current, suspendedAuction = {}, nil, nil
+        lastAuctionStamp, lastAuctionSend = nil, nil
         return
     end
     if timer then return end
@@ -214,6 +220,19 @@ function addon.publishLive(export, categories)
         if (category == "presence" or (category == "travel" and not export.travelDisabled)) and export[category] then
             local ok, message = pcall(encode, export, category)
             if ok and message then pending[category] = message end
+        elseif category == "auction" and export.auction then
+            local observed = export.auction.observedAtUnix
+            local now = GetServerTime and GetServerTime() or time()
+            local ongoing = pending.auction or suspendedAuction or (current and current.category == "auction")
+            if observed and now - observed <= 3600 and (lastAuctionStamp ~= observed or
+                (not ongoing and now - (lastAuctionSend or 0) >= 300)) then
+                local ok, message = pcall(encode, export, category)
+                if ok and message then
+                    if suspendedAuction then suspendedAuction = nil end
+                    if current and current.category == "auction" then current = nil end
+                    pending.auction, lastAuctionStamp, lastAuctionSend = message, observed, now
+                end
+            end
         end
     end
 end

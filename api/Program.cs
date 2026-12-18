@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
@@ -311,6 +312,7 @@ characters.MapPut("/sharing/{category}", async (HttpContext http, string id, str
 
 characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snapshot) =>
 {
+    var validationClock = Stopwatch.StartNew();
     var character = await Owned(http, id);
     if (character is null) return Forbidden("character_owner_required");
     var now = DateTimeOffset.UtcNow;
@@ -320,7 +322,9 @@ characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snap
     if (id.StartsWith("report-", StringComparison.Ordinal) && snapshot.Sections.TryGetValue("loot", out var loot) &&
         ReportingId(character.Owner, LootContract.Read(loot.Data).Guid) != id)
         return Results.BadRequest("Loot data must belong to the reporting character.");
-    return await store.Access<IResult>(character, true, state =>
+    var validationMs = validationClock.Elapsed.TotalMilliseconds;
+    var storageClock = Stopwatch.StartNew();
+    var result = await store.Access<IResult>(character, true, state =>
     {
         if (snapshot.Generation != state.Generation || snapshot.Sections.Keys.Any(k => !state.Shared.Contains(k)))
             return Results.Conflict();
@@ -342,6 +346,9 @@ characters.MapPut("/snapshot", async (HttpContext http, string id, Snapshot snap
         }
         return Results.Ok(new { accepted });
     });
+    http.Response.Headers["Server-Timing"] = FormattableString.Invariant(
+        $"validate;dur={validationMs:F1}, store;dur={storageClock.Elapsed.TotalMilliseconds:F1}");
+    return result;
 });
 
 api.MapGet("/presence", async (string guild) =>

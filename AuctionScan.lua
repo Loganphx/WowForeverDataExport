@@ -4,6 +4,8 @@ local COOLDOWN = 15 * 60
 local MAX_TIERS = 2000
 local CHUNK = 2000
 local TIMEOUT = 20
+local MAX_PACKED_BYTES = 1000000
+local MAX_FULL_ITEMS = 50000
 local pending, auctionOpen
 
 local function whole(value)
@@ -25,6 +27,22 @@ local function finish(scan, message, save)
     pending = nil
     if save then
         local now = stamp()
+        if #scan.data.requestedItems == 0 then
+            showStatus("stopped", "No readable item IDs. Previous scan kept.")
+            scan.report("No readable item IDs. Previous scan kept.")
+            return
+        end
+        if scan.full then
+            local packed, bytes = {}, 0
+            for _, tier in ipairs(scan.data.tiers) do
+                local row = ("%d/%.0f/%d/%d/%s"):format(tier.itemId, tier.stackCopper, tier.stackSize,
+                    tier.listingCount, tier.variant or "")
+                if bytes + #row + 3 <= MAX_PACKED_BYTES then
+                    packed[#packed + 1], bytes = row, bytes + #row + 3
+                else scan.loss = true end
+            end
+            scan.data.packedTiers, scan.data.tiers = packed, {}
+        end
         scan.data.partial = scan.data.rowsRead < scan.data.rowsReported or scan.loss == true
         local previous = scan.export.auction
         if previous then
@@ -35,7 +53,11 @@ local function finish(scan, message, save)
         end
         scan.export.auction = { observedAtUnix = now, data = scan.data }
         local coverage = scan.data.partial and "Partial scan saved" or "Scan saved"
-        showStatus("complete", ("%s: %d price tiers."):format(coverage, #scan.data.tiers))
+        local count = #(scan.data.packedTiers or scan.data.tiers)
+        showStatus("complete", ("%s: %d price tiers."):format(coverage, count))
+        scan.report(("Scan timing: %ds total, %d/%d readable rows, %d items, %d tiers."):format(
+            now - scan.data.startedAtUnix, scan.data.rowsRead, scan.data.rowsReported, #scan.data.requestedItems, count))
+        if scan.export.liveEnabled and addon.publishLive then addon.publishLive(scan.export, { "auction" }) end
     else
         showStatus("stopped", message)
     end
@@ -55,6 +77,12 @@ local function readChunk(scan)
         local ok, id, price, size = pcall(readRow, api, index)
         if ok and whole(id) then
             data.rowsRead = data.rowsRead + 1
+            if scan.full and id <= 2147483647 and not scan.items[id] then
+                if #data.requestedItems < MAX_FULL_ITEMS then
+                    data.requestedItems[#data.requestedItems + 1], scan.items[id] = id, true
+                else scan.loss = true end
+            elseif scan.full and id > 2147483647 then scan.loss = true
+            end
             if scan.items[id] and whole(price) and whole(size) and size <= 100000 then
                 local variant
                 if api.GetReplicateItemLink then
@@ -67,7 +95,7 @@ local function readChunk(scan)
                 local key = ("%d/%.0f/%d/%s"):format(id, price, size, variant or "")
                 local tier = scan.tiers[key]
                 if tier then tier.listingCount = tier.listingCount + 1
-                elseif #data.tiers < MAX_TIERS then
+                elseif #data.tiers < (scan.full and 60000 or MAX_TIERS) then
                     tier = { itemId = id, variant = variant, stackCopper = price, stackSize = size, listingCount = 1 }
                     scan.tiers[key] = tier
                     data.tiers[#data.tiers + 1] = tier
@@ -88,7 +116,7 @@ local function readChunk(scan)
         end
         C_Timer.After(0, function() readChunk(scan) end)
     else
-        finish(scan, ("Captured %d price tiers. WoW saves the scan on reload or logout."):format(#data.tiers), true)
+        finish(scan, ("Captured %d price tiers. Live sync sends the result when enabled; WoW also saves on reload or logout."):format(#data.tiers), true)
     end
 end
 
@@ -120,14 +148,15 @@ function addon.startAuctionScan(input, export, report)
     end
     if not auctionOpen then blocked("Open the auction house before scanning."); return end
 
-    input = input or "3858 3860 12359"
+    input = input or "all"
+    local full = input == "all"
     local items, requested = {}, {}
-    for word in input:gmatch("[^,%s]+") do
+    for word in (full and "" or input):gmatch("[^,%s]+") do
         local id = word:match("^%d+$") and tonumber(word)
         if not whole(id) or id > 2147483647 then blocked("Enter item IDs separated by spaces or commas."); return end
         if not items[id] then requested[#requested + 1], items[id] = id, true end
     end
-    if #requested < 1 or #requested > 12 then blocked("Select between one and 12 item IDs per scan."); return end
+    if not full and (#requested < 1 or #requested > 12) then blocked("Select between one and 12 item IDs per scan."); return end
     if api.IsThrottledMessageSystemReady and not api.IsThrottledMessageSystemReady() then
         blocked("The auction house is busy. Try again when it is ready."); return
     end
@@ -139,16 +168,21 @@ function addon.startAuctionScan(input, export, report)
     end
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local region = GetCurrentRegion and GetCurrentRegion()
-    local market = (export.realm or "Unknown realm") .. (whole(region) and " / Region " .. region or "")
+    local realm = export.realm
+    if type(realm) ~= "string" or realm == "" then
+        local server = type(export.guid) == "string" and export.guid:match("^Player%-(%d+)%-")
+        realm = server and ("Forever (" .. server .. ")") or "Unknown realm"
+    end
+    local market = realm .. (whole(region) and " / Region " .. region or "")
         .. (faction and " / " .. faction or "")
-    local scan = { api = api, export = export, report = report, items = items, tiers = {},
-        data = { version = 1, market = market, requestedItems = requested, startedAtUnix = now, rowsRead = 0, tiers = {} } }
+    local scan = { api = api, export = export, report = report, items = items, tiers = {}, full = full,
+        data = { version = full and 2 or 1, market = market, requestedItems = requested, startedAtUnix = now, rowsRead = 0, tiers = {} } }
     pending = scan
     ForeverPoolAuctionSettings.lastRequest = now
     showStatus("waiting", "Waiting for auction results. Keep the auction house open.")
     local ok, accepted = pcall(api.ReplicateItems)
     if not ok or accepted == false then finish(scan, "The client declined the scan. Previous scan kept."); return end
-    report("Scanning selected auction items. Keep the auction house open.")
+    report(full and "Scanning all auction items. Keep the auction house open." or "Scanning selected auction items. Keep the auction house open.")
     C_Timer.After(TIMEOUT, function()
         if pending == scan and not scan.reading then
             if scan.changed then scan.loss = true; startRead(scan)
@@ -162,7 +196,19 @@ for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICAT
     pcall(frame.RegisterEvent, frame, event)
 end
 frame:SetScript("OnEvent", function(_, event)
-    if event == "AUCTION_HOUSE_SHOW" then auctionOpen = true; return end
+    if event == "AUCTION_HOUSE_SHOW" then
+        auctionOpen = true
+        local opened = {}
+        auctionOpen = opened
+        if C_Timer and C_Timer.After then C_Timer.After(1, function()
+            if auctionOpen ~= opened or pending or not addon.guildPresenceExport then return end
+            local export = addon.guildPresenceExport()
+            if export and export.autoCapture ~= false and export.autoAuction ~= false then
+                addon.startAuctionScan("all", export, function(message) print("Forever Pool: " .. message) end)
+            end
+        end) end
+        return
+    end
     if event == "AUCTION_HOUSE_CLOSED" then
         auctionOpen = false
         if pending then finish(pending, "Scan stopped when the auction house closed. Previous scan kept.") end

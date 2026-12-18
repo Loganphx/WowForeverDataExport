@@ -1,6 +1,6 @@
 local _, addon = ...
 
-local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus, liveButton, moveRelayButton
+local panel, rows, tabs, autoButton, status, character, scanButton, scanStatus, liveButton, moveRelayButton, autoScanButton
 local auctionControls, auctionScanButton, auctionScanStatus
 local selected = 1
 local palette = {
@@ -56,7 +56,7 @@ local views = {
             local last = data.changes[#data.changes]
             return count(data.online, "online", "online") .. (last and (" | " .. last.name .. (last.online and " logged on" or " logged off")) or "")
         end },
-        { "auction", "Auction scan", function(data) return count(data.tiers, "price tier", "price tiers") end },
+        { "auction", "Auction scan", function(data) return count(data.packedTiers or data.tiers, "price tier", "price tiers") end },
         { "market", "Auction prices", function(data) return count(data, "quote", "quotes") end },
         { "travel", "Travel", function(data) return count(data, "observation", "observations") end },
     } },
@@ -124,6 +124,7 @@ function addon.refreshPanel()
     status:SetTextColor(unpack(automatic and palette.positive or palette.muted))
     autoButton.caption:SetText(automatic and "Pause auto capture" or "Resume auto capture")
     liveButton.caption:SetText(export.liveEnabled and "Turn live off" or "Turn live on")
+    autoScanButton.caption:SetText(export.autoAuction == false and "Auto scan off" or "Auto scan on")
     if relay then moveRelayButton:Enable() else moveRelayButton:Disable() end
     renderScanControls(scanButton, scanStatus, "Scan auction house")
 
@@ -233,6 +234,10 @@ local function buildPanel()
     status:SetPoint("TOPLEFT", 16, -282)
     moveRelayButton = button(panel, "Move relay", 110, addon.moveLiveRelay)
     moveRelayButton:SetPoint("TOPRIGHT", -16, -275)
+    autoScanButton = button(panel, "Auto scan on", 110, function()
+        run(ForeverPoolExport and ForeverPoolExport.autoAuction == false and "autoscan on" or "autoscan off")
+    end)
+    autoScanButton:SetPoint("RIGHT", moveRelayButton, "LEFT", -8, 0)
     scanStatus = label(panel, "GameFontHighlightSmall", palette.gold)
     scanStatus:SetPoint("TOPLEFT", 16, -305)
     scanStatus:SetPoint("TOPRIGHT", -16, -305)

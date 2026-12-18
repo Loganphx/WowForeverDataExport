@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -249,7 +250,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         return 2;
     }
 
-    var mastercraft = new MastercraftMarket();
+    var mastercraft = new MastercraftMarket(mode is "guild-auto" or "local-auto");
     var wantedCharacter = remote is null ? null : Environment.GetEnvironmentVariable("FOREVER_POOL_GUILD_CHARACTER")?.Trim();
     bool Matches(string name) => string.IsNullOrEmpty(wantedCharacter) ||
         string.Equals(name, wantedCharacter, StringComparison.OrdinalIgnoreCase);
@@ -333,8 +334,8 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
 
     using var screenStop = new CancellationTokenSource();
     var screen = new LiveScreen();
-    var liveCategories = selected.Where(category => category is "presence" or "travel").ToHashSet();
-    var savedCategories = selected.Where(category => category != "loot").ToHashSet();
+    var liveCategories = selected.Where(category => category is "presence" or "travel" or "auction").ToHashSet();
+    var savedCategories = selected.Where(category => category is not ("loot" or "auction")).ToHashSet();
     var watch = liveCategories.Count > 0 ? screen.Watch(screenStop.Token) : Task.CompletedTask;
     var live = new Dictionary<(string Guid, string Category), Dictionary<object, object?>>();
     var identities = new Dictionary<string, (string Name, string Realm)>(StringComparer.Ordinal);
@@ -354,7 +355,12 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
             if (scanDisk)
             {
                 nextDiskScan = now.AddMinutes(1);
-                try { paths = ExportPaths(accounts!); }
+                var discoveryClock = Stopwatch.StartNew();
+                try
+                {
+                    paths = ExportPaths(accounts!);
+                    TraceSync($"disk discovery: {paths.Length} files, {discoveryClock.ElapsedMilliseconds} ms");
+                }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Console.Error.WriteLine($"Scan deferred: {e.Message}");
@@ -370,6 +376,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
             }
             if (!scanDisk && live.Count == 0) continue;
 
+            var statusClock = Stopwatch.StartNew();
             try
             {
                 using var response = await client.GetAsync(route + statusPath);
@@ -386,9 +393,11 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                 response.EnsureSuccessStatusCode();
                 var status = await response.Content.ReadFromJsonAsync<LocalStatus>();
                 if (status?.Mode != expectedMode) throw new HttpRequestException("The API did not identify the selected sync mode.");
+                if (scanDisk) TraceSync($"dashboard status: {statusClock.ElapsedMilliseconds} ms");
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or NotSupportedException)
             {
+                TraceSync($"dashboard status failed: {statusClock.ElapsedMilliseconds} ms");
                 Console.Error.WriteLine("Waiting for the dashboard: " + e.Message);
                 continue;
             }
@@ -399,11 +408,29 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
             {
                 try
                 {
+                    var parseClock = Stopwatch.StartNew();
+                    var bytes = new FileInfo(path).Length;
                     var export = ReadNamedExport(path);
+                    TraceSync($"disk parse: {bytes} bytes, {parseClock.ElapsedMilliseconds} ms");
                     if (export is null || !Matches(export.Value.Name)) continue;
                     var (guid, name, realm, data) = export.Value;
                     identities[guid] = (name, realm);
-                    await Upload(guid, name, realm, BuildSections(data, savedCategories, path, mastercraft));
+                    var buildClock = Stopwatch.StartNew();
+                    var sections = BuildSections(data, savedCategories, path, mastercraft);
+                    TraceSync($"disk transform: {sections.Count} sections, {buildClock.ElapsedMilliseconds} ms");
+                    await Upload(guid, name, realm, sections);
+                    if (selected.Contains("auction") && data.TryGetValue("auction", out var auction))
+                    {
+                        var queued = data.GetValueOrDefault("auctionBacklog") is Dictionary<object, object?> backlog ?
+                            backlog.Values.Reverse().Append(auction) : [auction];
+                        foreach (var observation in queued)
+                        {
+                            var auctionExport = new Dictionary<object, object?>(data);
+                            auctionExport.Remove("auctionBacklog");
+                            auctionExport["auction"] = observation;
+                            await Upload(guid, name, realm, BuildSections(auctionExport, ["auction"], path, mastercraft));
+                        }
+                    }
                     if (selected.Contains("loot"))
                         await Upload(guid, name, realm, BuildSections(data, ["loot"], path, mastercraft));
                 }
@@ -432,7 +459,10 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                         live.Remove((guid, category));
                         continue;
                     }
-                    await Upload(guid, name, realm, BuildSections(frame, [category], null, mastercraft, realm), true);
+                    var liveClock = Stopwatch.StartNew();
+                    var sections = BuildSections(frame, [category], null, mastercraft, realm);
+                    TraceSync($"live {category} transform: {liveClock.ElapsedMilliseconds} ms");
+                    await Upload(guid, name, realm, sections, true);
                     live.Remove((guid, category));
                 }
                 catch (Exception e) when (e is FormatException or ArgumentOutOfRangeException)
@@ -462,7 +492,9 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         var changed = sections.Where(pair => !sent.TryGetValue((key, pair.Key), out var previous) ||
             pair.Value.ObservedAt > previous).ToDictionary();
         if (changed.Count == 0) return;
+        var discoveryClock = Stopwatch.StartNew();
         using var discovery = await client.PutAsJsonAsync(route + discoverPath, new { guid, name, realm, categories = selected });
+        TraceSync($"character discovery HTTP {(int)discovery.StatusCode}: {discoveryClock.ElapsedMilliseconds} ms");
         if (!discovery.IsSuccessStatusCode)
         {
             var error = await discovery.Content.ReadAsStringAsync();
@@ -474,8 +506,17 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         var permitted = changed.Where(pair => state.Shared.Contains(pair.Key)).ToDictionary();
         if (permitted.Count > 0)
         {
-            using var upload = await client.PutAsJsonAsync(route + "/characters/" +
-                Uri.EscapeDataString(state.Id) + "/snapshot", new { version = 1, state.Generation, sections = permitted });
+            var serialization = Stopwatch.StartNew();
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, state.Generation, sections = permitted },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            TraceSync($"snapshot encode ({string.Join(",", permitted.Keys)}): {bytes.Length} bytes, {serialization.ElapsedMilliseconds} ms");
+            using var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            var uploadClock = Stopwatch.StartNew();
+            using var upload = await client.PutAsync(route + "/characters/" + Uri.EscapeDataString(state.Id) + "/snapshot", content);
+            TraceSync($"snapshot upload HTTP {(int)upload.StatusCode}: {bytes.Length} bytes, {uploadClock.ElapsedMilliseconds} ms");
+            if (upload.Headers.TryGetValues("Server-Timing", out var timings))
+                TraceSync("snapshot server timing: " + string.Join(", ", timings));
             upload.EnsureSuccessStatusCode();
             Console.WriteLine($"Processed {name}{(inSession ? " live" : "")}: {string.Join(", ", permitted.Keys)}.");
         }
@@ -484,6 +525,7 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
     }
 }
 
+static void TraceSync(string message) => Console.WriteLine("Trace sync: " + message);
 
 static HttpClient CreateLocalClient()
 {

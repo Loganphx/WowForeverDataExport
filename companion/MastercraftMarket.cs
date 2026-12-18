@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
+using System.Diagnostics;
 
-sealed class MastercraftMarket
+sealed class MastercraftMarket(bool trace = false)
 {
     // Scan only SavedVariables structure to locate the root price table. Never execute Lua.
     static readonly Regex Structure = new(
@@ -57,11 +58,13 @@ sealed class MastercraftMarket
         var stamp = new DateTimeOffset(file.LastWriteTimeUtc);
         if (books.TryGetValue(path, out var previous) && previous.WrittenAt == stamp) return previous;
 
+        var clock = Stopwatch.StartNew();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
         var contents = reader.ReadToEnd();
         var section = ExtractPriceTable(contents);
         var rows = section is null ? [] : ParseRows(section);
+        if (trace) Console.WriteLine($"Trace sync: Mastercraft cache parse: {file.Length} bytes, {rows.Length} quotes, {clock.ElapsedMilliseconds} ms");
         return books[path] = new PriceBook(stamp, rows);
     }
 
