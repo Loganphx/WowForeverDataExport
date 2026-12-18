@@ -59,6 +59,17 @@ with tempfile.TemporaryDirectory() as folder:
         os.utime(export, (written, written))
     command = [dotnet_executable(), str(args.bundle / "Companion.dll"), "guild-enroll",
                folder, "Stood In Fire", root]
+    review_path = Path(folder) / "review.json"
+    review_command = command.copy()
+    review_command[2] = "guild-review"
+    review = subprocess.run(review_command + ["bags", "gold", "recipes"], capture_output=True, text=True, timeout=20,
+                            env=dict(os.environ, FOREVER_POOL_PREVIEW_PATH=str(review_path)))
+    assert review.returncode == 0 and "Older Fixture" in review.stdout and "Latest Fixture" in review.stdout
+    assert "recipes: no saved observation" in review.stdout and "Trace sync: preview file serialization" in review.stdout
+    assert len(review.stdout.splitlines()) < 30 and '"itemId"' not in review.stdout
+    detailed = json.loads(review_path.read_text(encoding="utf-8"))
+    assert len(detailed) == 2 and all(set(character["sections"]) == {"bags", "gold"} for character in detailed)
+    assert detailed[0]["sections"]["bags"]["data"][0]["itemId"] == 12359
     empty = subprocess.run(command + ["recipes"], capture_output=True, text=True, timeout=20)
     assert empty.returncode == 1 and not empty.stdout and "No saved observations" in empty.stderr
     enrolled = subprocess.run(command + ["bags"], capture_output=True, text=True, timeout=20)

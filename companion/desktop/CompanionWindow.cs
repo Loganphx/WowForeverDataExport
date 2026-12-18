@@ -295,16 +295,21 @@ sealed class CompanionWindow : Form
             if (!resume)
             {
                 output.Clear();
-                if (await RunWorker("guild-preview", settings, selected) != 0 || quitting) return;
-                var location = selected.Contains("travel") ?
-                    "\r\n\r\nExact travel includes your character's in-game map and coordinates." : "";
-                if (MessageBox.Show(this,
-                    "Share the selected categories with " + settings[1] + " at " + settings[2] +
-                    "? Review the characters and payload in the output pane. " +
-                    "On a public dashboard, visitors can see shared roster, progression, recipes, market reports, and pooled drop counts." +
-                    location,
-                    "Confirm guild sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                    return;
+                Append("Preparing a summary of the selected character data...");
+                var previewFile = Path.Combine(Path.GetTempPath(), "ForeverPool-review-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    var clock = Stopwatch.StartNew();
+                    if (await RunWorker("guild-review", settings, selected, previewFile) != 0 || quitting) return;
+                    Append("Trace sync: preview ready in " + clock.ElapsedMilliseconds + " ms");
+                    if (!ConfirmGuildReview(settings, selected, previewFile)) return;
+                }
+                finally
+                {
+                    try { if (File.Exists(previewFile)) File.Delete(previewFile); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
                 if (hostedOnly && string.IsNullOrWhiteSpace(token.Text))
                 {
                     Append("Setting up guild uploads...");
@@ -327,6 +332,33 @@ sealed class CompanionWindow : Form
         }
         catch (Exception error) { if (!quitting) Append(error.Message); }
         finally { if (!quitting) SetBusy(false, false); }
+    }
+
+    bool ConfirmGuildReview(string[] fields, string[] selected, string previewFile)
+    {
+        using (var dialog = new Form { Text = "Confirm guild sync", StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            ClientSize = new Size(505, 245), Font = Font, Padding = new Padding(12) })
+        {
+            var location = selected.Contains("travel") ? "\r\n\r\nExact travel includes your character's in-game map and coordinates." : "";
+            var message = new Label { Dock = DockStyle.Fill, Text = "Share the selected categories with " + fields[1] +
+                " at " + fields[2] + "?\r\n\r\nYour character and category summary is in the companion window. " +
+                "Open the full export to inspect the actual payload. The public dashboard displays shared roster, progression, recipes, prices and pooled loot." + location };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.RightToLeft };
+            var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var confirm = new Button { Text = "Start sharing", AutoSize = true, DialogResult = DialogResult.Yes };
+            var view = new Button { Text = "View full export", AutoSize = true };
+            view.Click += delegate
+            {
+                try { Process.Start("notepad.exe", QuoteArgument(previewFile)); }
+                catch (Exception error) { MessageBox.Show(dialog, error.Message, "Could not open preview"); }
+            };
+            buttons.Controls.AddRange(new Control[] { confirm, cancel, view });
+            dialog.Controls.Add(message);
+            dialog.Controls.Add(buttons);
+            dialog.CancelButton = cancel;
+            return dialog.ShowDialog(this) == DialogResult.Yes;
+        }
     }
 
     async Task EnrollForGuildSync(string[] fields, string[] selected)
@@ -831,9 +863,10 @@ sealed class CompanionWindow : Form
         return start;
     }
 
-    async Task<int> RunWorker(string mode, string[] fields, string[] selected)
+    async Task<int> RunWorker(string mode, string[] fields, string[] selected, string previewFile = null)
     {
         var start = CreateWorker(new[] { mode }.Concat(fields).Concat(selected));
+        if (previewFile != null) start.EnvironmentVariables["FOREVER_POOL_PREVIEW_PATH"] = previewFile;
         using (var process = new Process { StartInfo = start })
         {
             process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { Post(e.Data); };

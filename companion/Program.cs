@@ -6,7 +6,7 @@ using System.Text.Json;
 
 if (args.Length >= 4 && args[0] is "local-auto" or "local-revoke")
     return await AutoSync(args[1], args[2], args.Skip(3).ToHashSet(StringComparer.Ordinal), args[0]);
-if (args.Length >= 5 && args[0] is "guild-preview" or "guild-enroll" or "guild-auto" or "guild-revoke")
+if (args.Length >= 5 && args[0] is "guild-preview" or "guild-review" or "guild-enroll" or "guild-auto" or "guild-revoke")
 {
     if (!TryServer(args[3], out var api) || api.UserInfo.Length != 0 ||
         api.AbsolutePath != "/" || api.Query.Length != 0 || api.Fragment.Length != 0)
@@ -250,13 +250,23 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         return 2;
     }
 
-    var mastercraft = new MastercraftMarket(mode is "guild-auto" or "local-auto");
+    var mastercraft = new MastercraftMarket(mode is "guild-auto" or "local-auto" or "guild-review");
     var wantedCharacter = remote is null ? null : Environment.GetEnvironmentVariable("FOREVER_POOL_GUILD_CHARACTER")?.Trim();
     bool Matches(string name) => string.IsNullOrEmpty(wantedCharacter) ||
         string.Equals(name, wantedCharacter, StringComparison.OrdinalIgnoreCase);
-    if (mode is "guild-preview" or "guild-enroll")
+    if (mode is "guild-preview" or "guild-review" or "guild-enroll")
     {
         var enrolling = mode == "guild-enroll";
+        var reviewing = mode == "guild-review";
+        var reviewPath = reviewing ? Environment.GetEnvironmentVariable("FOREVER_POOL_PREVIEW_PATH") : null;
+        if (reviewing && string.IsNullOrWhiteSpace(reviewPath))
+        {
+            Console.Error.WriteLine("A local review file is required.");
+            return 2;
+        }
+        using var reviewFile = reviewing ? new FileStream(reviewPath!, FileMode.CreateNew, FileAccess.Write, FileShare.Read) : null;
+        using var reviewWriter = reviewFile is null ? null : new Utf8JsonWriter(reviewFile, new JsonWriterOptions { Indented = true });
+        reviewWriter?.WriteStartArray();
         var paths = ExportPaths(accounts!);
         IEnumerable<string> candidates = enrolling ? paths.OrderByDescending(File.GetLastWriteTimeUtc) : paths;
         var included = 0;
@@ -264,13 +274,37 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
         {
             try
             {
+                var clock = Stopwatch.StartNew();
                 var export = ReadNamedExport(path);
+                if (reviewing) TraceSync($"preview parse: {new FileInfo(path).Length} bytes, {clock.ElapsedMilliseconds} ms");
                 if (export is null || !Matches(export.Value.Name)) continue;
+                clock.Restart();
                 var sections = BuildSections(export.Value.Data, selected, path, mastercraft);
+                if (reviewing) TraceSync($"preview transform: {sections.Count} sections, {clock.ElapsedMilliseconds} ms");
                 if (sections.Count == 0) continue;
                 if (enrolling)
                     return await RequestUploadToken(remote!, guild, export.Value.Name, export.Value.Realm);
-                Console.WriteLine(JsonSerializer.Serialize(new { export.Value.Name, export.Value.Realm, sections },
+                if (reviewWriter is not null)
+                {
+                    clock.Restart();
+                    var preview = JsonSerializer.SerializeToElement(new { export.Value.Name, export.Value.Realm, sections },
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    preview.WriteTo(reviewWriter);
+                    reviewWriter.Flush();
+                    Console.WriteLine($"{export.Value.Name} ({export.Value.Realm})");
+                    foreach (var category in selected.Order())
+                    {
+                        if (!preview.GetProperty("sections").TryGetProperty(category, out var section))
+                        {
+                            Console.WriteLine($"  {category}: no saved observation");
+                            continue;
+                        }
+                        var detail = ReviewDetail(category, section.GetProperty("data"));
+                        Console.WriteLine($"  {category}: {detail} · observed {section.GetProperty("observedAt").GetDateTimeOffset():u}");
+                    }
+                    TraceSync($"preview file serialization: {clock.ElapsedMilliseconds} ms, {reviewFile!.Position} bytes cumulative");
+                }
+                else Console.WriteLine(JsonSerializer.Serialize(new { export.Value.Name, export.Value.Realm, sections },
                     new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
                 included++;
             }
@@ -279,6 +313,8 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
                 if (!enrolling) Console.Error.WriteLine("Preview skipped a file: " + error.Message);
             }
         }
+        reviewWriter?.WriteEndArray();
+        reviewWriter?.Flush();
         if (included > 0) return 0;
         Console.Error.WriteLine("No saved observations for the chosen categories. Log out of WoW normally, then retry.");
         return 1;
@@ -526,6 +562,19 @@ static async Task<int> AutoSync(string folder, string guild, HashSet<string> sel
 }
 
 static void TraceSync(string message) => Console.WriteLine("Trace sync: " + message);
+
+static string ReviewDetail(string category, JsonElement data)
+{
+    if (data.ValueKind == JsonValueKind.Array) return $"{data.GetArrayLength():N0} entries";
+    if (category == "gold") return $"{data.GetInt64():N0} copper";
+    if (category == "xp") return $"level {data.GetProperty("level").GetInt64()}";
+    var property = category switch { "auction" => "packedTiers", "presence" => "members", "loot" => "mobs", "quests" => "entries", _ => "" };
+    if (property.Length > 0 && data.TryGetProperty(property, out var rows) && rows.ValueKind == JsonValueKind.Array)
+        return $"{rows.GetArrayLength():N0} {property}";
+    if (category == "auction" && data.TryGetProperty("tiers", out var tiers)) return $"{tiers.GetArrayLength():N0} price tiers";
+    if (category == "presence" && data.TryGetProperty("online", out var online)) return $"{online.GetArrayLength():N0} online";
+    return "report captured";
+}
 
 static HttpClient CreateLocalClient()
 {
