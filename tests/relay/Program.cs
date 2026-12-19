@@ -62,6 +62,25 @@ byte[] Page(int page)
     chunk.CopyTo(result.AsSpan(header));
     return result;
 }
+
+// Actual Forever display palette measured on a three-pixel relay. The row's
+// first pixel is blended with the adjacent cell, while its interior is exact.
+var gamePalette = new[] { 0, 13, 27, 43, 59, 75, 92, 109, 127, 144, 162, 181, 199, 217, 236, 255 };
+var gamePixels = Enumerable.Repeat(0x3E3023, 640 * 360).ToArray();
+var gamePage = Page(0);
+for (var row = 0; row < rows; row++)
+for (var column = 0; column < columns; column++)
+{
+    var value = row == 0 ? 0 : gamePage[(row - 1) * columns + column];
+    var rgb = row == 0 ? (column % 2 == 0 ? 0xFFFFFF : 0) :
+        (gamePalette[value >> 4] << 16) | (gamePalette[value & 15] << 8) | 92;
+    for (var y = 264 + row * 3; y < 267 + row * 3; y++)
+    for (var x = 433 + column * 3; x < 436 + column * 3; x++)
+        gamePixels[y * 640 + x] = y == 264 + row * 3 ? (rgb & 0xffff00) | 144 : rgb;
+}
+if (LiveScreen.SampleCompact(gamePixels, 640, 360, validateFrame: true) is not { } recovered || !recovered.SequenceEqual(gamePage))
+    throw new InvalidOperationException("The game color palette did not decode to the original page.");
+Console.WriteLine("PASS measured Forever color palette and blended cell boundaries");
 for (var page = 1; page < pages; page++)
 {
     var frame = Page(page);

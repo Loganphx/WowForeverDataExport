@@ -12,6 +12,9 @@ sealed class LiveScreen
     const int SearchWidth = 640, SearchHeight = 360;
     const int MaxBytes = 32 * 1024 * 1024;
     const int MaxDecodedBytes = 128 * 1024 * 1024;
+    // The Forever client applies a color transform to the relay textures on some displays.
+    static readonly sbyte[] StandardPalette = ChannelLookup([0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255]);
+    static readonly sbyte[] GamePalette = ChannelLookup([0, 13, 27, 43, 59, 75, 92, 109, 127, 144, 162, 181, 199, 217, 236, 255]);
     readonly Dictionary<uint, Assembly> receiving = new();
     readonly Queue<uint> completed = new();
     readonly ConcurrentQueue<Dictionary<object, object?>> received = new();
@@ -203,7 +206,7 @@ sealed class LiveScreen
             try
             {
                 Marshal.Copy(pixels, colors, 0, width * height);
-                return legacy ? SampleLegacy(colors, width, height) : SampleCompact(colors, width, height);
+                return legacy ? SampleLegacy(colors, width, height) : SampleCompact(colors, width, height, validateFrame: true);
             }
             finally { ArrayPool<int>.Shared.Return(colors); }
         }
@@ -215,7 +218,7 @@ sealed class LiveScreen
         }
     }
 
-    internal static byte[]? SampleCompact(int[] colors, int width, int height)
+    internal static byte[]? SampleCompact(int[] colors, int width, int height, bool validateFrame = false)
     {
         foreach (var pitch in new[] { 3, 2, 4, 5, 6, 1 })
         for (var y = height - (Rows - 1) * pitch - 1; y >= 0; y--)
@@ -231,19 +234,47 @@ sealed class LiveScreen
                 if (!matches) continue;
 
                 var packet = new byte[Columns * (Rows - 1)];
+                var firstBlue = colors[(y + pitch) * width + x] & 255;
+                var transformed = Math.Abs(firstBlue - 92) < Math.Abs(firstBlue - 102);
+                var palette = transformed ? GamePalette : StandardPalette;
+                var expectedBlue = transformed ? 92 : 102;
                 var valid = true;
                 for (var i = 0; i < packet.Length; i++)
                 {
                     var color = colors[(y + (i / Columns + 1) * pitch) * width + x + i % Columns * pitch];
-                    if (Math.Abs((color & 255) - 102) > 8) { valid = false; break; }
-                    var red = ((color >> 16 & 255) + 8) / 17;
-                    var green = ((color >> 8 & 255) + 8) / 17;
+                    var red = palette[color >> 16 & 255];
+                    var green = palette[color >> 8 & 255];
+                    if (Math.Abs((color & 255) - expectedBlue) > 4 || red < 0 || green < 0) { valid = false; break; }
                     packet[i] = (byte)(red * 16 + green);
                 }
-                if (valid) return packet;
+                if (valid && (!validateFrame || PlausibleFrame(packet))) return packet;
             }
         }
         return null;
+    }
+
+    static sbyte[] ChannelLookup(int[] levels)
+    {
+        var lookup = new sbyte[256];
+        Array.Fill(lookup, (sbyte)-1);
+        for (var level = 0; level < levels.Length; level++)
+            for (var value = Math.Max(0, levels[level] - 4); value <= Math.Min(255, levels[level] + 4); value++)
+                lookup[value] = (sbyte)level;
+        return lookup;
+    }
+
+    static bool PlausibleFrame(byte[] packet)
+    {
+        var id = BinaryPrimitives.ReadUInt32LittleEndian(packet);
+        var currentProtocol = (id & 0x80000000) != 0;
+        var header = currentProtocol ? Header : LegacyHeader;
+        var chunkSize = packet.Length - header;
+        var page = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(4));
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(6));
+        var length = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8));
+        return count > 0 && count <= (MaxBytes + chunkSize - 1) / chunkSize && page < count &&
+            length > 0 && length <= chunkSize && (page == count - 1 || length == chunkSize) &&
+            (!currentProtocol || Checksum(packet.AsSpan(header, length)) == BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(14)));
     }
 
     static bool Marker(int color, bool white)
