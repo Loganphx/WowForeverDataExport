@@ -1,10 +1,12 @@
 """Exercise anonymous dashboard reads and per-token upload ownership."""
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -36,7 +38,7 @@ def call(path, *, token=None, payload=None, method="GET", status=200):
 
 
 assert call("/api/dashboard")["publicGuild"] == "Stood In Fire"
-assert call("/api/dashboard")["auctionScanVersion"] == 2
+assert call("/api/dashboard")["auctionScanVersion"] == 3
 assert isinstance(call(guild + "/presence"), list)
 assert isinstance(call(guild + "/market/prices?itemId=3858"), list)
 auction_items = call(guild + "/market/items")
@@ -408,3 +410,24 @@ assert set(items) <= {row["itemId"] for row in call(guild + "/market/items")["sc
 full_scan["packedTiers"][0] = "broken"
 call(full_path + "/snapshot", token=second["token"], method="PUT", payload=full_snapshot, status=400)
 print("PASS compact full-market scan supports more than twelve items, validates data and retains exact tiers")
+
+# A compressed observation larger than the previous text cap retains every tier.
+large_items = list(range(22001, 22701))
+large_rows = [f"{item}/{100 + price}/1/1/item:{item}:0" for item in large_items for price in range(100)]
+assert len(large_rows) > 60000 and sum(len(row) + 1 for row in large_rows) > 1000000
+blocks = []
+for start in range(0, len(large_rows), 6000):
+    compressor = zlib.compressobj(wbits=-15)
+    compressed = compressor.compress("\n".join(large_rows[start:start + 6000]).encode()) + compressor.flush()
+    blocks.append(base64.b64encode(compressed).decode())
+large_scan = {**full_scan, "version": 3, "rowsReported": len(large_rows), "rowsRead": len(large_rows),
+              "tierCount": len(large_rows), "requestedItems": large_items, "packedTiers": blocks}
+large_snapshot = {**full_snapshot, "sections": {"auction": {"observedAt": (now + timedelta(seconds=1)).isoformat(),
+                                                             "data": large_scan}}}
+call(full_path + "/snapshot", token=second["token"], method="PUT", payload=large_snapshot)
+large_listings = call(guild + f"/market/scans?itemId={large_items[-1]}&market=" + quote(full_market))
+assert large_listings["selected"]["partial"] is False
+assert len(large_listings["selected"]["variants"][0]["tiers"]) == 100
+large_scan["tierCount"] -= 1
+call(full_path + "/snapshot", token=second["token"], method="PUT", payload=large_snapshot, status=400)
+print("PASS compressed full scan retains 70,000 exact tiers and rejects incomplete data")

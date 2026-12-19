@@ -43,6 +43,7 @@ jobs:
           for script in api/wwwroot/*.js; do node --check "$script"; done
           node --test tests/dashboard_navigation.cjs
           lua5.1 tests/auction_scan.lua
+          lua5.1 tests/auction_tooltip.lua
           lua5.1 tests/auction_button.lua
           lua5.1 tests/presence.lua
           lua5.1 tests/loot.lua

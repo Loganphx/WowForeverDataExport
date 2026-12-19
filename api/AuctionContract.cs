@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,7 +12,7 @@ sealed record AuctionTier(int ItemId, string? Variant, long StackCopper, int Sta
 
 sealed record AuctionScan(int Version, string Market, long StartedAtUnix, int RowsReported, int RowsRead,
     [property: JsonRequired] bool Partial, int[] RequestedItems, AuctionTier[] Tiers, QueuedAuctionScan[]? Backlog = null,
-    string[]? PackedTiers = null);
+    string[]? PackedTiers = null, int? TierCount = null);
 
 sealed record QueuedAuctionScan(long ObservedAtUnix, AuctionScan Data);
 
@@ -21,21 +23,50 @@ static class AuctionContract
 
     static AuctionScan Decode(AuctionScan scan)
     {
-        if (scan.Version != 2) return scan;
-        if (scan.Tiers is not { Length: 0 } || scan.PackedTiers is not { Length: <= 60000 } packed ||
-            packed.Sum(row => (long)(row?.Length ?? 0) + 3) > 1_000_000) throw new JsonException("Invalid packed auction tiers.");
-        var tiers = new AuctionTier[packed.Length];
-        for (var index = 0; index < packed.Length; index++)
+        if (scan.Version is not (2 or 3)) return scan;
+        if (scan.Tiers is not { Length: 0 } || scan.PackedTiers is not { } packed ||
+            packed.Length > 2_000_000 || packed.Sum(row => (long)(row?.Length ?? 0) + 3) > 32L * 1024 * 1024 ||
+            (scan.Version == 3 && (scan.TierCount is null or < 0 or > 2_000_000 || packed.Length > 20000)))
+            throw new JsonException("Invalid packed auction tiers.");
+        var tiers = new List<AuctionTier>();
+        var buffer = scan.Version == 3 ? new byte[256 * 1024 + 1] : [];
+        foreach (var block in packed)
         {
-            var parts = packed[index]?.Split('/', 5);
-            if (parts is not { Length: 5 } || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
-                !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var copper) ||
-                !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size) ||
-                !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var count))
-                throw new JsonException("Invalid packed auction tier.");
-            tiers[index] = new AuctionTier(id, parts[4].Length == 0 ? null : parts[4], copper, size, count);
+            if (scan.Version == 2) tiers.Add(ParseTier(block));
+            else
+            {
+                if (block is null || block.Length > 512 * 1024) throw new JsonException("Invalid compressed auction block.");
+                try
+                {
+                    using var input = new MemoryStream(Convert.FromBase64String(block));
+                    using var inflater = new DeflateStream(input, CompressionMode.Decompress);
+                    var length = inflater.ReadAtLeast(buffer, buffer.Length, false);
+                    if (length == 0 || length == buffer.Length) throw new JsonException("Invalid compressed auction block size.");
+                    var text = new UTF8Encoding(false, true).GetString(buffer, 0, length);
+                    foreach (var row in text.Split('\n'))
+                    {
+                        if (tiers.Count >= scan.TierCount) throw new JsonException("Too many auction tiers.");
+                        tiers.Add(ParseTier(row));
+                    }
+                }
+                catch (Exception error) when (error is FormatException or InvalidDataException or DecoderFallbackException)
+                { throw new JsonException("Invalid compressed auction block.", error); }
+            }
+            if (tiers.Count > scan.RowsReported) throw new JsonException("Too many auction tiers.");
         }
-        return scan with { Tiers = tiers };
+        if (scan.Version == 3 && tiers.Count != scan.TierCount) throw new JsonException("Incomplete compressed auction tiers.");
+        return scan with { Tiers = tiers.ToArray() };
+    }
+
+    static AuctionTier ParseTier(string? row)
+    {
+        var parts = row?.Split('/', 5);
+        if (parts is not { Length: 5 } || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
+            !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var copper) ||
+            !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size) ||
+            !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            throw new JsonException("Invalid packed auction tier.");
+        return new AuctionTier(id, parts[4].Length == 0 ? null : parts[4], copper, size, count);
     }
 
     public static bool Valid(JsonElement data, DateTimeOffset observedAt)
@@ -55,8 +86,8 @@ static class AuctionContract
 
     static bool ValidScan(AuctionScan? scan, long observedAtUnix)
     {
-        if (scan is not { Version: 1 or 2, Market.Length: > 0 and <= 150, RequestedItems.Length: > 0 and <= 50000,
-                Tiers.Length: <= 60000, RowsReported: > 0 and <= 2_000_000 } ||
+        if (scan is not { Version: 1 or 2 or 3, Market.Length: > 0 and <= 150, RequestedItems.Length: > 0 and <= 50000,
+                Tiers.Length: <= 2_000_000, RowsReported: > 0 and <= 2_000_000 } ||
             (scan.Version == 1 && (scan.RequestedItems.Length > 12 || scan.Tiers.Length > 2000 || scan.PackedTiers is not null)) ||
             string.IsNullOrWhiteSpace(scan.Market) || scan.Market.Any(char.IsControl) ||
             scan.StartedAtUnix <= 0 || scan.StartedAtUnix > observedAtUnix ||
@@ -90,7 +121,7 @@ static class AuctionContract
         state.AuctionHistory = history.Concat(state.AuctionHistory)
             .DistinctBy(observation => observation.ObservedAt).OrderByDescending(observation => observation.ObservedAt).Take(23).ToList();
         return current with { Data = JsonSerializer.SerializeToElement(scan with { Backlog = null,
-            Tiers = scan.Version == 2 ? [] : scan.Tiers }, Contract.Json) };
+            Tiers = scan.Version >= 2 ? [] : scan.Tiers }, Contract.Json) };
     }
 
     static bool ValidVariant(AuctionTier tier)

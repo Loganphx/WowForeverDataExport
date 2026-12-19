@@ -1,7 +1,11 @@
-const int width = 420, height = 240, columns = 48, rows = 24, pitch = 2;
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+
+const int width = 420, height = 240, columns = 48, rows = 24;
 var packet = Enumerable.Range(0, columns * (rows - 1)).Select(index => (byte)(index % 256)).ToArray();
 
-foreach (var (left, top) in new[] { (324, 192), (189, 137), (0, 0) })
+foreach (var (left, top, pitch) in new[] { (324, 192, 2), (189, 137, 2), (0, 0, 2), (276, 168, 3), (93, 42, 3), (212, 130, 4) })
 {
     var colors = new int[width * height];
     Array.Fill(colors, 0x3E3023);
@@ -31,6 +35,48 @@ foreach (var (left, top) in new[] { (324, 192), (189, 137), (0, 0) })
 
 Console.WriteLine("PASS compact relay decoding at the corner and at dragged offsets");
 
+// A long auction transfer starts midway, skips a damaged page and completes from a repeated cycle.
+var randomBytes = new byte[64000];
+new Random(42).NextBytes(randomBytes);
+var largeText = "ForeverPoolExport = { [\"name\"] = \"" + Convert.ToHexString(randomBytes) + "\" }";
+var plain = Encoding.UTF8.GetBytes(largeText);
+using var compressed = new MemoryStream();
+compressed.Write("FPZ1"u8);
+using (var deflate = new DeflateStream(compressed, CompressionLevel.Fastest, leaveOpen: true)) deflate.Write(plain);
+var wire = compressed.ToArray();
+const int header = 18;
+var payloadSize = packet.Length - header;
+var pages = (wire.Length + payloadSize - 1) / payloadSize;
+var relay = new LiveScreen();
+const uint messageId = 0x8000002A;
+byte[] Page(int page)
+{
+    var result = new byte[packet.Length];
+    var chunk = wire.AsSpan(page * payloadSize, Math.Min(payloadSize, wire.Length - page * payloadSize));
+    BinaryPrimitives.WriteUInt32LittleEndian(result, messageId);
+    BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(4), (ushort)page);
+    BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(6), (ushort)pages);
+    BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(8), (ushort)chunk.Length);
+    BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(10), Checksum(wire));
+    BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(14), Checksum(chunk));
+    chunk.CopyTo(result.AsSpan(header));
+    return result;
+}
+for (var page = 1; page < pages; page++)
+{
+    var frame = Page(page);
+    if (page == 3) frame[header] ^= 1;
+    relay.Accept(frame);
+}
+if (relay.TryTake(out _)) throw new InvalidOperationException("An incomplete relay was accepted.");
+relay.Accept(Page(0));
+relay.Accept(Page(3));
+if (!relay.TryTake(out var assembled) || assembled?["name"] as string != largeText.Split('"')[3])
+    throw new InvalidOperationException("A repeated relay did not recover missed pages.");
+for (var page = 0; page < pages; page++) relay.Accept(Page(page));
+if (relay.TryTake(out _)) throw new InvalidOperationException("A completed relay was processed twice.");
+Console.WriteLine("PASS compressed relay recovers missing, corrupt and out-of-order pages across repeats");
+
 const string export = """ForeverPoolExport = { ["name"] = "Fixture", ["version"] = 1 }""";
 const string loot = """ForeverPoolLoot = { [10] = { ["kills"] = 1, ["items"] = {} } }""";
 foreach (var contents in new[] { export, export + "\n" + loot, loot + "\n" + export })
@@ -54,4 +100,11 @@ static void Reject(string contents, bool allowLootTable)
         return;
     }
     throw new InvalidOperationException("Unexpected SavedVariables content was accepted.");
+}
+
+static uint Checksum(ReadOnlySpan<byte> text)
+{
+    uint a = 1, b = 0;
+    foreach (var value in text) { a = (a + value) % 65521; b = (b + a) % 65521; }
+    return b << 16 | a;
 }

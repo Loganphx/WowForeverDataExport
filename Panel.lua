@@ -56,7 +56,8 @@ local views = {
             local last = data.changes[#data.changes]
             return count(data.online, "online", "online") .. (last and (" | " .. last.name .. (last.online and " logged on" or " logged off")) or "")
         end },
-        { "auction", "Auction scan", function(data) return count(data.packedTiers or data.tiers, "price tier", "price tiers") end },
+        { "auction", "Auction scan", function(data) return data.tierCount and (data.tierCount .. " price tiers")
+            or count(data.packedTiers or data.tiers, "price tier", "price tiers") end },
         { "market", "Auction prices", function(data) return count(data, "quote", "quotes") end },
         { "travel", "Travel", function(data) return count(data, "observation", "observations") end },
     } },

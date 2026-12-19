@@ -568,6 +568,8 @@ static string ReviewDetail(string category, JsonElement data)
     if (data.ValueKind == JsonValueKind.Array) return $"{data.GetArrayLength():N0} entries";
     if (category == "gold") return $"{data.GetInt64():N0} copper";
     if (category == "xp") return $"level {data.GetProperty("level").GetInt64()}";
+    if (category == "auction" && data.TryGetProperty("tierCount", out var tierCount) && tierCount.ValueKind == JsonValueKind.Number)
+        return $"{tierCount.GetInt64():N0} price tiers";
     var property = category switch { "auction" => "packedTiers", "presence" => "members", "loot" => "mobs", "quests" => "entries", _ => "" };
     if (property.Length > 0 && data.TryGetProperty(property, out var rows) && rows.ValueKind == JsonValueKind.Array)
         return $"{rows.GetArrayLength():N0} {property}";
@@ -677,7 +679,7 @@ static Dictionary<object, object?>? ReadExport(string path)
 {
     var written = File.GetLastWriteTimeUtc(path);
     using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-    if (source.Length > 8 * 1024 * 1024) throw new FormatException("SavedVariables exceeds 8 MB.");
+    if (source.Length > 128 * 1024 * 1024) throw new FormatException("SavedVariables exceeds 128 MB.");
     using var reader = new StreamReader(source);
     var saved = new SavedVariables(reader.ReadToEnd());
     var export = saved.Read(allowLootTable: true);

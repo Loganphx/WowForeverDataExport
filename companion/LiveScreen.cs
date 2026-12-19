@@ -1,16 +1,18 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 
 sealed class LiveScreen
 {
-    const int Columns = 48, Rows = 24, Header = 14;
-    const int CompactPitch = 2, SearchWidth = 420, SearchHeight = 240;
-    const int ChunkSize = Columns * (Rows - 1) - Header;
-    const int MaxBytes = 2 * 1024 * 1024;
+    const int Columns = 48, Rows = 24, LegacyHeader = 14, Header = 18;
+    const int SearchWidth = 640, SearchHeight = 360;
+    const int MaxBytes = 32 * 1024 * 1024;
+    const int MaxDecodedBytes = 128 * 1024 * 1024;
     readonly Dictionary<uint, Assembly> receiving = new();
+    readonly Queue<uint> completed = new();
     readonly ConcurrentQueue<Dictionary<object, object?>> received = new();
     readonly UTF8Encoding utf8 = new(false, true);
     uint? lastMessage;
@@ -22,75 +24,124 @@ sealed class LiveScreen
     {
         if (!OperatingSystem.IsWindows()) return;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(75));
+        var diagnostic = Stopwatch.GetTimestamp();
+        var samples = 0;
+        var frames = 0;
         try
         {
             while (await timer.WaitForNextTickAsync(stop))
             {
-                var packet = ReadScreen();
-                if (packet is not null) Accept(packet);
+                var packet = ReadScreen(out var foreground);
+                if (foreground) samples++;
+                if (packet is not null) { frames++; Accept(packet); }
+                if (Stopwatch.GetElapsedTime(diagnostic) >= TimeSpan.FromSeconds(30))
+                {
+                    if (samples > 0) Console.WriteLine($"Trace sync: live relay detected {frames}/{samples} foreground samples");
+                    diagnostic = Stopwatch.GetTimestamp();
+                    samples = frames = 0;
+                }
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
     }
 
-    void Accept(byte[] packet)
+    internal void Accept(byte[] packet)
     {
+        if (packet.Length != Columns * (Rows - 1)) return;
         var id = BinaryPrimitives.ReadUInt32LittleEndian(packet);
+        var currentProtocol = (id & 0x80000000) != 0;
+        var header = currentProtocol ? Header : LegacyHeader;
+        var chunkSize = packet.Length - header;
         var page = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(4));
         var count = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(6));
         var length = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8));
         var hash = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(10));
-        if (count == 0 || count > (MaxBytes + ChunkSize - 1) / ChunkSize || page >= count ||
-            length == 0 || length > ChunkSize || (page < count - 1 && length != ChunkSize) ||
-            (lastMessage == id && lastPage == page)) return;
+        if (count == 0 || count > (MaxBytes + chunkSize - 1) / chunkSize || page >= count ||
+            length == 0 || length > chunkSize || (page < count - 1 && length != chunkSize) ||
+            completed.Contains(id) || (lastMessage == id && lastPage == page)) return;
+        var chunk = packet.AsSpan(header, length);
+        if (currentProtocol && Checksum(chunk) != BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(14))) return;
         lastMessage = id;
         lastPage = page;
-        if (page == 0)
+        if (!receiving.TryGetValue(id, out var assembly))
         {
-            if (receiving.Count >= 4) receiving.Clear();
-            receiving[id] = new Assembly(new MemoryStream(), count, hash, 0, Stopwatch.GetTimestamp());
+            if (receiving.Count >= 8) receiving.Remove(receiving.MinBy(pair => pair.Value.LastUpdated).Key);
+            receiving[id] = assembly = new Assembly(count, hash);
+            Console.WriteLine($"Trace sync: live relay receiving {count} pages");
         }
-        if (!receiving.TryGetValue(id, out var assembly)) return;
-        if (assembly.NextPage != page || assembly.Pages != count || assembly.Hash != hash ||
-            assembly.Bytes.Length + length > MaxBytes)
+        if (assembly.Chunks.Length != count || assembly.Hash != hash || assembly.Chunks[page] is not null) return;
+        if (assembly.Bytes + length > MaxBytes)
         {
             receiving.Remove(id);
-            Console.WriteLine($"Trace sync: live relay incomplete after {assembly.NextPage}/{assembly.Pages} pages, {Stopwatch.GetElapsedTime(assembly.Started).TotalMilliseconds:F0} ms");
             return;
         }
-        assembly.Bytes.Write(packet, Header, length);
-        if (page + 1 < count)
+        assembly.Chunks[page] = chunk.ToArray();
+        assembly.Bytes += length;
+        assembly.Received++;
+        assembly.LastUpdated = Stopwatch.GetTimestamp();
+        if (assembly.Received < count)
         {
-            receiving[id] = assembly with { NextPage = page + 1 };
+            if (assembly.Received % Math.Max(1, count / 10) == 0)
+                Console.WriteLine($"Trace sync: live relay {assembly.Received}/{count} pages received");
             return;
         }
         receiving.Remove(id);
-        var content = assembly.Bytes.ToArray();
-        uint a = 1, b = 0;
-        foreach (var value in content)
-        {
-            a = (a + value) % 65521;
-            b = (b + a) % 65521;
-        }
-        if ((b << 16 | a) != hash) return;
+        var content = new byte[assembly.Bytes];
+        var offset = 0;
+        foreach (var part in assembly.Chunks) { part!.CopyTo(content, offset); offset += part.Length; }
+        if (Checksum(content) != hash) { Console.WriteLine("Trace sync: live relay checksum mismatch; awaiting repeat"); return; }
         try
         {
             var transfer = Stopwatch.GetElapsedTime(assembly.Started);
             var parse = Stopwatch.StartNew();
-            var export = new SavedVariables(utf8.GetString(content)).Read();
+            var export = new SavedVariables(utf8.GetString(Decode(content))).Read();
             if (export is null) return;
-            Console.WriteLine($"Trace sync: live relay {content.Length} bytes, {assembly.Pages} pages, {transfer.TotalMilliseconds:F0} ms transfer, {parse.ElapsedMilliseconds} ms parse");
+            completed.Enqueue(id);
+            while (completed.Count > 512) completed.Dequeue();
+            Console.WriteLine($"Trace sync: live relay {content.Length} bytes, {count} pages, {transfer.TotalMilliseconds:F0} ms transfer, {parse.ElapsedMilliseconds} ms parse");
             while (received.Count >= 128) received.TryDequeue(out _);
             received.Enqueue(export);
         }
-        catch (Exception error) when (error is FormatException or DecoderFallbackException or
-            System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+        catch (Exception error) when (error is FormatException or DecoderFallbackException or InvalidDataException or
+            System.Text.RegularExpressions.RegexMatchTimeoutException)
+        { Console.WriteLine($"Trace sync: live relay decode failed: {error.GetType().Name}"); }
     }
 
-    record Assembly(MemoryStream Bytes, int Pages, uint Hash, int NextPage, long Started);
-
-    static byte[]? ReadScreen()
+    static uint Checksum(ReadOnlySpan<byte> bytes)
     {
+        uint a = 1, b = 0;
+        foreach (var value in bytes) { a = (a + value) % 65521; b = (b + a) % 65521; }
+        return b << 16 | a;
+    }
+
+    static byte[] Decode(byte[] bytes)
+    {
+        if (!bytes.AsSpan().StartsWith("FPZ1"u8)) return bytes;
+        using var input = new MemoryStream(bytes, 4, bytes.Length - 4);
+        using var inflater = new DeflateStream(input, CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        var buffer = new byte[65536];
+        int count;
+        while ((count = inflater.Read(buffer)) > 0)
+        {
+            if (output.Length + count > MaxDecodedBytes) throw new InvalidDataException("Relay is too large.");
+            output.Write(buffer, 0, count);
+        }
+        return output.ToArray();
+    }
+
+    sealed class Assembly(int count, uint hash)
+    {
+        public byte[]?[] Chunks { get; } = new byte[count][];
+        public uint Hash { get; } = hash;
+        public long Started { get; } = Stopwatch.GetTimestamp();
+        public long LastUpdated { get; set; } = Stopwatch.GetTimestamp();
+        public int Bytes, Received;
+    }
+
+    static byte[]? ReadScreen(out bool foreground)
+    {
+        foreground = false;
         var window = GetForegroundWindow();
         GetWindowThreadProcessId(window, out var pid);
         if (pid == 0) return null;
@@ -100,6 +151,7 @@ sealed class LiveScreen
             if (!process.ProcessName.Equals("Wow", StringComparison.OrdinalIgnoreCase)) return null;
         }
         catch (ArgumentException) { return null; }
+        foreground = true;
         var previous = SetThreadDpiAwarenessContext((nint)(-4));
         try
         {
@@ -112,8 +164,17 @@ sealed class LiveScreen
                 var width = Math.Min(bounds.Right, SearchWidth);
                 var height = Math.Min(bounds.Bottom, SearchHeight);
                 var corner = new Point { X = origin.X + bounds.Right - width, Y = origin.Y + bounds.Bottom - height };
-                var packet = CompactSnapshot(screen, corner, width, height) ??
-                    Snapshot(screen, origin, Math.Min(bounds.Right, Columns * 16), Math.Min(bounds.Bottom, Rows * 16));
+                var packet = CompactSnapshot(screen, corner, width, height);
+                if (packet is null)
+                {
+                    var client = GetDC(window);
+                    if (client != 0)
+                    {
+                        try { packet = CompactSnapshot(client, new Point { X = bounds.Right - width, Y = bounds.Bottom - height }, width, height); }
+                        finally { ReleaseDC(window, client); }
+                    }
+                }
+                packet ??= Snapshot(screen, origin, Math.Min(bounds.Right, Columns * 16), Math.Min(bounds.Bottom, Rows * 16));
                 return GetForegroundWindow() == window ? packet : null;
             }
             finally { ReleaseDC(0, screen); }
@@ -126,7 +187,7 @@ sealed class LiveScreen
 
     static byte[]? CompactSnapshot(nint screen, Point origin, int width, int height)
     {
-        if (width < Columns * CompactPitch || height < Rows * CompactPitch) return null;
+        if (width < Columns * 2 || height < Rows * 2) return null;
         var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
         var bitmap = CreateDIBSection(screen, ref info, 0, out var pixels, 0, 0);
         if (bitmap == 0) return null;
@@ -151,23 +212,24 @@ sealed class LiveScreen
 
     internal static byte[]? SampleCompact(int[] colors, int width, int height)
     {
-        for (var y = height - Rows * CompactPitch + 1; y >= 0; y--)
+        foreach (var pitch in new[] { 3, 2, 4 })
+        for (var y = height - (Rows - 1) * pitch - 1; y >= 0; y--)
         {
             var row = y * width;
-            for (var x = width - Columns * CompactPitch + 1; x >= 0; x--)
+            for (var x = width - (Columns - 1) * pitch - 1; x >= 0; x--)
             {
-                if (!Marker(colors[row + x], true) || !Marker(colors[row + x + CompactPitch], false))
+                if (!Marker(colors[row + x], true) || !Marker(colors[row + x + pitch], false))
                     continue;
                 var matches = true;
                 for (var column = 2; column < Columns && matches; column++)
-                    matches = Marker(colors[row + x + column * CompactPitch], column % 2 == 0);
+                    matches = Marker(colors[row + x + column * pitch], column % 2 == 0);
                 if (!matches) continue;
 
                 var packet = new byte[Columns * (Rows - 1)];
                 var valid = true;
                 for (var i = 0; i < packet.Length; i++)
                 {
-                    var color = colors[(y + (i / Columns + 1) * CompactPitch) * width + x + i % Columns * CompactPitch];
+                    var color = colors[(y + (i / Columns + 1) * pitch) * width + x + i % Columns * pitch];
                     if (Math.Abs((color & 255) - 102) > 8) { valid = false; break; }
                     var red = ((color >> 16 & 255) + 8) / 17;
                     var green = ((color >> 8 & 255) + 8) / 17;

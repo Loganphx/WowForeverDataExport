@@ -17,7 +17,8 @@ end
 UIParent = { GetSize = function() return 960, 540 end,
     GetRight = function() return 960 end, GetBottom = function() return 0 end }
 function GetPhysicalScreenSize() return 1920, 1080 end
-function GetServerTime() return 101 end
+local now = 101
+function GetServerTime() return now end
 function CreateFrame()
     frame = region()
     frame.textures = {}
@@ -44,7 +45,7 @@ ForeverPoolExport = {
 }
 addon.setLiveExport(true)
 assert(frame.point == "BOTTOMRIGHT" and frame.x == -6 and frame.y == 6)
-assert(frame.width == 48 and frame.height == 24)
+assert(frame.width == 72 and frame.height == 36)
 addon.publishLive(ForeverPoolExport, { "gold" })
 draw()
 assert(not frame.visible)
@@ -53,7 +54,7 @@ draw()
 assert(frame.visible and frame.textures[1].r == 1 and frame.textures[2].r == 0 and frame.textures[49].b == 0.4)
 local function readFrame()
     local message = {}
-    for index = 49 + 14, 48 * 24 do
+    for index = 49 + 18, 48 * 24 do
         local pixel = frame.textures[index]
         local hi, lo = math.floor(pixel.r * 15 + .5), math.floor(pixel.g * 15 + .5)
         if hi == 0 and lo == 0 then break end
@@ -76,14 +77,17 @@ assert(readFrame().auction.data.packedTiers[1] == "3858/100/1/2/")
 addon.publishLive(ForeverPoolExport, { "auction" })
 draw()
 assert(not frame.visible)
+now = 122
+draw()
+assert(frame.visible and readFrame().auction.data.packedTiers[1] == "3858/100/1/2/")
 addon.moveLiveRelay()
 assert(frame.visible and frame.mouse)
 frame.right, frame.bottom = 600, 74
 frame.scripts.OnDragStop(frame)
 assert(not frame.visible and not frame.mouse)
-assert(ForeverPoolExport.liveRight == 324 and ForeverPoolExport.liveBottom == 148)
-assert(frame.x == -162 and frame.y == 74)
+assert(ForeverPoolExport.liveRight == 276 and ForeverPoolExport.liveBottom == 148)
+assert(frame.x == -138 and frame.y == 74)
 addon.setLiveExport(false)
 addon.setLiveExport(true)
-assert(frame.x == -162 and frame.y == 74)
+assert(frame.x == -138 and frame.y == 74)
 print("PASS compact relay placement and drag, guild priority, and lightweight travel")

@@ -83,6 +83,7 @@ static class ReportData
         rowsReported = Integer(scan, "rowsReported"),
         rowsRead = Integer(scan, "rowsRead"),
         partial = scan.GetValueOrDefault("partial") is bool partial ? partial : throw new FormatException("Missing scan coverage."),
+        tierCount = scan.GetValueOrDefault("tierCount") as long?,
         packedTiers = scan.GetValueOrDefault("packedTiers") is { } packed ? Table(packed).Values.Select(row =>
             row as string ?? throw new FormatException("Invalid packed auction tier.")).ToArray() : null,
         requestedItems = Table(scan.GetValueOrDefault("requestedItems")).Values.Select(item =>

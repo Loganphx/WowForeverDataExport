@@ -106,6 +106,14 @@ else
     throw new InvalidOperationException("Set ConnectionStrings:Pool or explicitly enable FixtureMemory.");
 
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsPut(context.Request.Method) && context.Request.Path.StartsWithSegments("/api/guilds") &&
+        context.Request.Path.Value?.EndsWith("/snapshot", StringComparison.Ordinal) == true &&
+        context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+        size.MaxRequestBodySize = 40 * 1024 * 1024;
+    await next(context);
+});
 if (!localAuto)
 {
     app.Use(async (context, next) =>
@@ -126,7 +134,7 @@ app.MapGet("/api/dashboard", () => Results.Ok(new
 {
     publicGuild = localAuto ? null : publicGuild,
     tokenRequestsGuild = localAuto || !selfReporting ? null : enrollmentGuild,
-    auctionScanVersion = 2
+        auctionScanVersion = 3
 }));
 if (!localAuto && selfReporting && !string.IsNullOrWhiteSpace(enrollmentGuild))
 {

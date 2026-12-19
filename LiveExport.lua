@@ -1,12 +1,12 @@
 local _, addon = ...
 local columns, rows = 48, 24
-local payloadSize = columns * (rows - 1) - 14
-local maxBytes = 2 * 1024 * 1024
+local payloadSize = columns * (rows - 1) - 18
+local maxBytes = 32 * 1024 * 1024
 local panel, timer, cells
 local moveLabel, moving
-local cellPixels, searchWidth, searchHeight = 2, 420, 240
+local cellPixels, searchWidth, searchHeight = 3, 420, 240
 local pending, current = {}, nil
-local suspendedAuction, lastAuctionStamp, lastAuctionSend
+local suspendedAuction, lastAuctionStamp, auctionRepeat, repeatAfter
 local sequence = math.random(1, 2000000000)
 
 local function serialize(value, parts)
@@ -43,6 +43,15 @@ local function serialize(value, parts)
     end
 end
 
+local function checksum(text)
+    local a, b = 1, 0
+    for i = 1, #text do
+        a = (a + text:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return b * 65536 + a
+end
+
 local function encode(export, category)
     local parts = {"ForeverPoolExport = "}
     local observation = export[category]
@@ -59,14 +68,13 @@ local function encode(export, category)
         [category] = observation
     }, parts)
     local text = table.concat(parts)
-    if #text > maxBytes then return end
-    local a, b = 1, 0
-    for i = 1, #text do
-        a = (a + text:byte(i)) % 65521
-        b = (b + a) % 65521
+    if C_EncodingUtil and C_EncodingUtil.CompressString then
+        local ok, compressed = pcall(C_EncodingUtil.CompressString, text)
+        if ok and type(compressed) == "string" and #compressed + 4 < #text then text = "FPZ1" .. compressed end
     end
-    sequence = (sequence + 1) % 4294967296
-    return { category = category, text = text, checksum = b * 65536 + a, id = sequence, page = 0 }
+    if #text > maxBytes then return end
+    sequence = (sequence + 1) % 2147483648
+    return { category = category, text = text, checksum = checksum(text), id = sequence + 2147483648, page = 0 }
 end
 
 local function bytes(value, count)
@@ -107,6 +115,12 @@ end
 
 local function draw()
     if moving then return end
+    local now = GetServerTime and GetServerTime() or time()
+    if auctionRepeat and now > auctionRepeat.expires then auctionRepeat, repeatAfter = nil, nil end
+    if auctionRepeat and repeatAfter and now >= repeatAfter and not pending.auction and not suspendedAuction
+        and not (current and current.category == "auction") then
+        pending.auction, repeatAfter = auctionRepeat, nil
+    end
     if current and current.category == "auction" and (pending.presence or pending.travel) then
         suspendedAuction, current = current, nil
     end
@@ -121,7 +135,7 @@ local function draw()
     local chunk = message.text:sub(first, first + payloadSize - 1)
     local packet = bytes(message.id, 4) .. bytes(message.page, 2) ..
         bytes(math.ceil(#message.text / payloadSize), 2) .. bytes(#chunk, 2) ..
-        bytes(message.checksum, 4) .. chunk
+        bytes(message.checksum, 4) .. bytes(checksum(chunk), 4) .. chunk
     for index = 1, #cells - columns do
         local cell = cells[index + columns]
         local value = packet:byte(index) or 0
@@ -129,7 +143,13 @@ local function draw()
     end
     panel:Show()
     message.page = message.page + 1
-    if first + #chunk > #message.text then current = nil end
+    if first + #chunk > #message.text then
+        current = nil
+        if message.category == "auction" and message == auctionRepeat then
+            message.page = 0
+            repeatAfter = now + 20
+        end
+    end
 end
 
 local function finishMove()
@@ -148,7 +168,7 @@ function addon.setLiveExport(enabled)
             finishMove()
         end
         pending, current, suspendedAuction = {}, nil, nil
-        lastAuctionStamp, lastAuctionSend = nil, nil
+        lastAuctionStamp, auctionRepeat, repeatAfter = nil, nil, nil
         return
     end
     if timer then return end
@@ -223,14 +243,17 @@ function addon.publishLive(export, categories)
         elseif category == "auction" and export.auction then
             local observed = export.auction.observedAtUnix
             local now = GetServerTime and GetServerTime() or time()
-            local ongoing = pending.auction or suspendedAuction or (current and current.category == "auction")
-            if observed and now - observed <= 3600 and (lastAuctionStamp ~= observed or
-                (not ongoing and now - (lastAuctionSend or 0) >= 300)) then
+            if observed and now - observed <= 3600 and lastAuctionStamp ~= observed then
                 local ok, message = pcall(encode, export, category)
                 if ok and message then
                     if suspendedAuction then suspendedAuction = nil end
                     if current and current.category == "auction" then current = nil end
-                    pending.auction, lastAuctionStamp, lastAuctionSend = message, observed, now
+                    pending.auction, auctionRepeat, lastAuctionStamp, repeatAfter = message, message, observed, nil
+                    message.expires = observed + 3600
+                    print(("Forever Pool: Auction live relay queued (%d pages, %d bytes). Keep WoW visible for sync."):format(
+                        math.ceil(#message.text / payloadSize), #message.text))
+                else
+                    print("Forever Pool: Auction scan saved, but live relay could not encode it.")
                 end
             end
         end
