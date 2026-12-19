@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
@@ -174,7 +175,7 @@ sealed class LiveScreen
                         finally { ReleaseDC(window, client); }
                     }
                 }
-                packet ??= Snapshot(screen, origin, Math.Min(bounds.Right, Columns * 16), Math.Min(bounds.Bottom, Rows * 16));
+                packet ??= CompactSnapshot(screen, origin, Math.Min(bounds.Right, Columns * 16), Math.Min(bounds.Bottom, Rows * 16), legacy: true);
                 return GetForegroundWindow() == window ? packet : null;
             }
             finally { ReleaseDC(0, screen); }
@@ -185,7 +186,7 @@ sealed class LiveScreen
         }
     }
 
-    static byte[]? CompactSnapshot(nint screen, Point origin, int width, int height)
+    static byte[]? CompactSnapshot(nint screen, Point origin, int width, int height, bool legacy = false)
     {
         if (width < Columns * 2 || height < Rows * 2) return null;
         var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
@@ -198,9 +199,13 @@ sealed class LiveScreen
             if (pixels == 0 || previous == 0 ||
                 !BitBlt(buffer, 0, 0, width, height, screen, origin.X, origin.Y, 0x00CC0020)) return null;
             if (!GdiFlush()) return null;
-            var colors = new int[width * height];
-            Marshal.Copy(pixels, colors, 0, colors.Length);
-            return SampleCompact(colors, width, height);
+            var colors = ArrayPool<int>.Shared.Rent(width * height);
+            try
+            {
+                Marshal.Copy(pixels, colors, 0, width * height);
+                return legacy ? SampleLegacy(colors, width, height) : SampleCompact(colors, width, height);
+            }
+            finally { ArrayPool<int>.Shared.Return(colors); }
         }
         finally
         {
@@ -212,7 +217,7 @@ sealed class LiveScreen
 
     internal static byte[]? SampleCompact(int[] colors, int width, int height)
     {
-        foreach (var pitch in new[] { 3, 2, 4 })
+        foreach (var pitch in new[] { 3, 2, 4, 5, 6, 1 })
         for (var y = height - (Rows - 1) * pitch - 1; y >= 0; y--)
         {
             var row = y * width;
@@ -249,58 +254,32 @@ sealed class LiveScreen
         return white ? Math.Min(red, Math.Min(green, blue)) >= 238 : Math.Max(red, Math.Max(green, blue)) <= 17;
     }
 
-    static byte[]? Snapshot(nint screen, Point origin, int width, int height)
-    {
-        if (width < Columns || height < Rows) return null;
-        var buffer = CreateCompatibleDC(screen);
-        if (buffer == 0) return null;
-        var bitmap = CreateCompatibleBitmap(screen, width, height);
-        if (bitmap == 0)
-        {
-            DeleteDC(buffer);
-            return null;
-        }
-        var previous = SelectObject(buffer, bitmap);
-        try
-        {
-            return previous != 0 && BitBlt(buffer, 0, 0, width, height, screen, origin.X, origin.Y, 0x00CC0020)
-                ? Sample(buffer, width, height) : null;
-        }
-        finally
-        {
-            SelectObject(buffer, previous);
-            DeleteObject(bitmap);
-            DeleteDC(buffer);
-        }
-    }
-
-    static byte[]? Sample(nint screen, int width, int height)
+    static byte[]? SampleLegacy(int[] colors, int width, int height)
     {
         // Sample the top-left corner only. The alternating first row identifies the panel and cell scale.
         var maxPitch = Math.Min(width / (double)Columns, height / (double)Rows);
         for (var step = 50; step <= maxPitch * 50; step++)
         {
             var pitch = step / 50.0;
-            int Pixel(int column, int row) => GetPixel(screen,
-                (int)((column + 0.5) * pitch), (int)((row + 0.5) * pitch));
+            int Pixel(int column, int row) => colors[(int)((row + 0.5) * pitch) * width + (int)((column + 0.5) * pitch)];
             var match = true;
             for (var column = 0; column < Columns && match; column++)
             {
                 var color = Pixel(column, 0);
-                var red = color & 255;
+                var red = color >> 16 & 255;
                 var green = color >> 8 & 255;
-                var blue = color >> 16 & 255;
-                match = color >= 0 && (column % 2 == 0
+                var blue = color & 255;
+                match = column % 2 == 0
                     ? Math.Min(red, Math.Min(green, blue)) >= 238
-                    : Math.Max(red, Math.Max(green, blue)) <= 17);
+                    : Math.Max(red, Math.Max(green, blue)) <= 17;
             }
             if (!match) continue;
             var packet = new byte[Columns * (Rows - 1)];
             for (var i = 0; i < packet.Length; i++)
             {
                 var color = Pixel(i % Columns, i / Columns + 1);
-                if (color < 0 || Math.Abs((color >> 16) - 102) > 8) return null;
-                var red = ((color & 255) + 8) / 17;
+                if (Math.Abs((color & 255) - 102) > 8) return null;
+                var red = ((color >> 16 & 255) + 8) / 17;
                 var green = ((color >> 8 & 255) + 8) / 17;
                 packet[i] = (byte)(red * 16 + green);
             }
@@ -330,9 +309,7 @@ sealed class LiveScreen
     [DllImport("user32.dll")] static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")] static extern nint GetDC(nint window);
     [DllImport("user32.dll")] static extern int ReleaseDC(nint window, nint dc);
-    [DllImport("gdi32.dll")] static extern int GetPixel(nint dc, int x, int y);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
-    [DllImport("gdi32.dll")] static extern nint CreateCompatibleBitmap(nint dc, int width, int height);
     [DllImport("gdi32.dll")] static extern nint CreateDIBSection(nint dc, ref BitmapInfo info, uint usage, out nint bits,
         nint section, uint offset);
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
